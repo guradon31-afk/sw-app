@@ -137,7 +137,7 @@ final class Player: ObservableObject {
             do {
                 let url = try await self.resolve(item)
                 try Task.checkCancellation()
-                try await self.activateAudioSession(for: item.mode)
+                await self.activateAudioSession(for: item.mode)
                 self.start(url)
             } catch is CancellationError {
                 return
@@ -202,17 +202,26 @@ final class Player: ObservableObject {
         }
     }
 
-    private func activateAudioSession(for mode: Mode) async throws {
+    /// オーディオセッションを開始する。失敗しても再生自体は止めない。
+    private func activateAudioSession(for mode: Mode) async {
         let session = AVAudioSession.sharedInstance()
         if mode == .audio {
-            // 音声は画面を閉じても止まらないよう、長時間再生の音声として扱う
-            // (UIBackgroundModes=audio。watchOSではBluetoothイヤホンへの出力が前提)
-            try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
-            if (try? await session.activate(options: [])) == true { return }
+            // 音声は画面を閉じても止まらないよう、長時間再生の音声として開始する
+            // (UIBackgroundModes=audio。出力先はBluetoothイヤホン)
+            do {
+                try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
+                if try await session.activate(options: []) { return }
+            } catch {
+                print("[audio] longFormAudio activate failed: \(error)")
+            }
         }
-        // 動画、またはイヤホンが無い時は本体スピーカーで再生する(画面を閉じると止まる)
-        try session.setCategory(.playback, mode: .moviePlayback, policy: .default)
-        try session.setActive(true)
+        // 動画、またはイヤホンが無い時は本体スピーカー向けで開始する(画面を閉じると止まる)
+        do {
+            try session.setCategory(.playback, mode: .moviePlayback, policy: .default)
+            try session.setActive(true)
+        } catch {
+            print("[audio] default activate failed: \(error)")
+        }
     }
 
     // MARK: - Now Playing
