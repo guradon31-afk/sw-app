@@ -135,7 +135,9 @@ jobs:
             -f "$RUNNER_TEMP/App.ipa" \
             -t ios \
             --apiKey "$ASC_KEY_ID" \
-            --apiIssuer "$ASC_ISSUER_ID"
+            --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee upload.log
+          # altoolは検証エラーでも終了コード0を返すことがあるため、成功の表示で判定する
+          grep -q "UPLOAD SUCCEEDED" upload.log || { echo "::error::TestFlightへのアップロードに失敗しました"; exit 1; }
 
       - name: Clean up secrets
         if: always()

@@ -206,7 +206,7 @@ final class Player: ObservableObject {
         let session = AVAudioSession.sharedInstance()
         if mode == .audio {
             // 音声は画面を閉じても止まらないよう、長時間再生の音声として扱う
-            // (WKBackgroundModes=audio。watchOSではBluetoothイヤホンへの出力が前提)
+            // (UIBackgroundModes=audio。watchOSではBluetoothイヤホンへの出力が前提)
             try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
             if (try? await session.activate(options: [])) == true { return }
         }
