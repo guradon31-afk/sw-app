@@ -1,0 +1,130 @@
+import Foundation
+
+// サーバーの /v1 API の応答。キーは snake_case → camelCase に変換して読む。
+
+struct Site: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let name: String
+}
+
+struct SitesResponse: Codable, Sendable {
+    let sites: [Site]
+}
+
+struct SearchItem: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let site: String
+    let title: String
+    let channel: String?
+    let durationSec: Int?
+    let thumbnailUrl: String
+    let publishedAt: String?
+}
+
+struct SearchResponse: Codable, Sendable {
+    let items: [SearchItem]
+    let nextPage: Int?
+}
+
+struct VideoDetail: Codable, Hashable, Sendable {
+    let id: String
+    let site: String
+    let title: String
+    let channel: String?
+    let durationSec: Int?
+    let description: String
+    let thumbnailUrl: String
+    let modes: [String]
+}
+
+enum Mode: String, Codable, CaseIterable, Sendable {
+    case audio
+    case video
+
+    var label: String { self == .audio ? "音声" : "動画" }
+    var icon: String { self == .audio ? "headphones" : "play.rectangle" }
+}
+
+struct PreparingResponse: Codable, Sendable {
+    let status: String
+    let progress: Double
+    let retryAfterSec: Double
+}
+
+struct JobResponse: Codable, Sendable {
+    let jobId: String
+    let status: String
+    let progress: Double
+    let error: String?
+    let libraryItemId: String?
+}
+
+struct JobAccepted: Codable, Sendable {
+    let jobId: String
+}
+
+struct LibraryItem: Codable, Hashable, Identifiable, Sendable {
+    let itemId: String
+    let id: String
+    let mode: Mode
+    let title: String
+    let durationSec: Int?
+    let sizeBytes: Int
+    let fileUrl: String
+    let createdAt: String
+
+    var identity: String { itemId }
+}
+
+struct LibraryResponse: Codable, Sendable {
+    let items: [LibraryItem]
+}
+
+struct PlaylistSummary: Codable, Hashable, Identifiable, Sendable {
+    let pid: String
+    let name: String
+    let itemCount: Int
+    let updatedAt: String
+
+    var id: String { pid }
+}
+
+struct PlaylistsResponse: Codable, Sendable {
+    let playlists: [PlaylistSummary]
+}
+
+struct PlaylistEntry: Codable, Hashable, Identifiable, Sendable {
+    let itemId: String
+    let id: String
+    let mode: Mode
+    let title: String
+    let durationSec: Int?
+    let libraryItemId: String?
+    let fileUrl: String?
+}
+
+struct Playlist: Codable, Hashable, Sendable {
+    let pid: String
+    let name: String
+    let updatedAt: String
+    let items: [PlaylistEntry]
+}
+
+struct APIErrorBody: Codable, Sendable {
+    struct Inner: Codable, Sendable {
+        let code: String
+        let message: String
+        let retryable: Bool
+    }
+    let error: Inner
+}
+
+func formatDuration(_ seconds: Int?) -> String {
+    guard let seconds, seconds > 0 else { return "" }
+    let h = seconds / 3600, m = seconds % 3600 / 60, s = seconds % 60
+    return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+}
+
+func formatSize(_ bytes: Int) -> String {
+    ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+}

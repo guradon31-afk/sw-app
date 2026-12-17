@@ -1,0 +1,162 @@
+import AVKit
+import SwiftUI
+
+/// 動画の詳細: 再生(音声/動画)・Watchに保存・プレイリストに追加
+struct VideoDetailView: View {
+    let videoId: String
+
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var downloads: Downloads
+    @State private var detail: VideoDetail?
+    @State private var error: String?
+    @State private var showPlayer = false
+    @State private var showPlaylistPicker = false
+
+    var body: some View {
+        Group {
+            if let detail {
+                List {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Thumbnail(path: detail.thumbnailUrl, height: 80)
+                        Text(detail.title).font(.headline)
+                        Text(joined(detail.channel, formatDuration(detail.durationSec)))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .listRowBackground(Color.clear)
+
+                    Section("再生") {
+                        ForEach(modes(detail)) { mode in
+                            Button { play(detail, mode) } label: {
+                                Label("\(mode.label)で再生", systemImage: mode.icon)
+                            }
+                        }
+                    }
+                    Section("Watchに保存") {
+                        ForEach(modes(detail)) { mode in downloadRow(detail, mode) }
+                    }
+                    Button { showPlaylistPicker = true } label: {
+                        Label("プレイリストに追加", systemImage: "text.badge.plus")
+                    }
+                    if !detail.description.isEmpty {
+                        Text(detail.description).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            } else if let error {
+                VStack(spacing: 8) {
+                    Text(error).font(.footnote).multilineTextAlignment(.center)
+                    Button("再読み込み") { Task { await load() } }
+                }
+            } else {
+                ProgressView()
+            }
+        }
+        .navigationDestination(isPresented: $showPlayer) { NowPlayingView() }
+        .sheet(isPresented: $showPlaylistPicker) {
+            if let detail { PlaylistPicker(videoId: detail.id, modes: modes(detail)) }
+        }
+        .task { if detail == nil { await load() } }
+    }
+
+    private func modes(_ detail: VideoDetail) -> [Mode] {
+        let available = detail.modes.compactMap(Mode.init(rawValue:))
+        return Mode.allCases.filter { available.isEmpty || available.contains($0) }
+    }
+
+    @ViewBuilder
+    private func downloadRow(_ detail: VideoDetail, _ mode: Mode) -> some View {
+        if downloads.item(detail.id, mode) != nil {
+            Label("\(mode.label): 保存済み", systemImage: "checkmark.circle")
+                .foregroundStyle(.secondary)
+        } else if let progress = downloads.active[Downloads.key(detail.id, mode)] {
+            VStack(alignment: .leading) {
+                Text("\(mode.label): 保存中").font(.footnote)
+                ProgressView(value: progress)
+            }
+        } else {
+            Button {
+                downloads.download(videoId: detail.id, mode: mode, title: detail.title,
+                                   durationSec: detail.durationSec)
+            } label: {
+                Label(mode.label, systemImage: "arrow.down.circle")
+            }
+        }
+    }
+
+    private func play(_ detail: VideoDetail, _ mode: Mode) {
+        // Watchに保存済みならそれを使う(圏外でも再生でき、通信も減る)
+        let source: PlayItem.Source = downloads.item(detail.id, mode).map { .local(downloads.fileURL($0)) }
+            ?? .stream(id: detail.id)
+        player.play([PlayItem(title: detail.title, mode: mode, durationSec: detail.durationSec, source: source)])
+        showPlayer = true
+    }
+
+    private func load() async {
+        error = nil
+        do {
+            detail = try await APIClient.shared.video(videoId)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// 再生中の画面。動画は映像を、音声は操作ボタンを大きく出す。
+struct NowPlayingView: View {
+    @EnvironmentObject private var player: Player
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if let item = player.current {
+                if item.mode == .video, player.phase == .playing || player.phase == .paused {
+                    VideoPlayer(player: player.avPlayer)
+                        .frame(maxHeight: .infinity)
+                } else {
+                    status
+                        .frame(maxHeight: .infinity)
+                }
+                Text(item.title).font(.caption2).lineLimit(1)
+                if player.duration > 0 {
+                    ProgressView(value: min(player.elapsed, player.duration), total: player.duration)
+                }
+                controls
+            } else {
+                Text("再生していません").foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle(player.queue.count > 1 ? "\(player.index + 1)/\(player.queue.count)" : "")
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        switch player.phase {
+        case .preparing(let progress):
+            VStack {
+                Text("サーバーで準備中").font(.footnote)
+                ProgressView(value: progress)
+                Text("\(Int(progress * 100))%").font(.caption2).foregroundStyle(.secondary)
+            }
+        case .loading:
+            ProgressView()
+        case .failed(let message):
+            Text(message).font(.footnote).multilineTextAlignment(.center)
+        default:
+            Image(systemName: "waveform").font(.system(size: 36))
+                .symbolEffect(.variableColor, isActive: player.phase == .playing)
+        }
+    }
+
+    private var controls: some View {
+        HStack {
+            Button { player.previous() } label: { Image(systemName: "backward.fill") }
+            Button { player.skip(-15) } label: { Image(systemName: "gobackward.15") }
+            Button { player.togglePlayPause() } label: {
+                Image(systemName: player.phase == .playing ? "pause.fill" : "play.fill")
+            }
+            Button { player.skip(30) } label: { Image(systemName: "goforward.30") }
+            Button { player.next() } label: { Image(systemName: "forward.fill") }
+                .disabled(!player.hasNext)
+        }
+        .buttonStyle(.plain)
+        .font(.footnote)
+    }
+}

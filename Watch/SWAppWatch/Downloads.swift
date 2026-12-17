@@ -1,0 +1,135 @@
+import Foundation
+
+/// Watch本体に保存した動画・音声(圏外でも再生できる)。
+struct DownloadedItem: Codable, Hashable, Identifiable, Sendable {
+    let id: String          // "<サイト>:<動画ID>:<モード>"
+    let videoId: String
+    let mode: Mode
+    let title: String
+    let durationSec: Int?
+    let filename: String
+    let sizeBytes: Int
+    let savedAt: Date
+}
+
+/// Watchへの保存の管理。サーバーのライブラリに保存(ジョブ完了を待つ)→ファイルをダウンロード。
+@MainActor
+final class Downloads: ObservableObject {
+    static let shared = Downloads()
+
+    @Published private(set) var items: [DownloadedItem] = []
+    /// 保存中のもの: キー → 進捗(0〜1)。サーバー側の準備が前半、ダウンロードが後半。
+    @Published private(set) var active: [String: Double] = [:]
+    @Published var lastError: String?
+
+    private let api = APIClient.shared
+    private let dir: URL
+    private let indexURL: URL
+
+    private init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        dir = base.appendingPathComponent("downloads", isDirectory: true)
+        indexURL = dir.appendingPathComponent("index.json")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let data = try? Data(contentsOf: indexURL),
+           let saved = try? JSONDecoder().decode([DownloadedItem].self, from: data) {
+            items = saved.filter { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0.filename).path) }
+        }
+    }
+
+    static func key(_ videoId: String, _ mode: Mode) -> String { "\(videoId):\(mode.rawValue)" }
+
+    func item(_ videoId: String, _ mode: Mode) -> DownloadedItem? {
+        items.first { $0.id == Self.key(videoId, mode) }
+    }
+
+    func fileURL(_ item: DownloadedItem) -> URL { dir.appendingPathComponent(item.filename) }
+
+    var totalBytes: Int { items.reduce(0) { $0 + $1.sizeBytes } }
+
+    func download(videoId: String, mode: Mode, title: String, durationSec: Int?) {
+        let key = Self.key(videoId, mode)
+        guard active[key] == nil, item(videoId, mode) == nil else { return }
+        active[key] = 0
+        lastError = nil
+        Task {
+            do {
+                let libraryItem = try await saveOnServer(videoId: videoId, mode: mode, key: key)
+                try await fetch(libraryItem, key: key, title: title, durationSec: durationSec)
+            } catch {
+                lastError = "\(title): \(error.localizedDescription)"
+            }
+            active[key] = nil
+        }
+    }
+
+    /// サーバーのライブラリに保存して、その項目を返す(保存済みならすぐ返る)。
+    private func saveOnServer(videoId: String, mode: Mode, key: String) async throws -> LibraryItem {
+        let jobId = try await api.save(videoId, mode: mode)
+        while true {
+            let job = try await api.job(jobId)
+            switch job.status {
+            case "done":
+                guard let itemId = job.libraryItemId,
+                      let found = try await api.library().first(where: { $0.itemId == itemId }) else {
+                    throw APIClient.APIError.server("保存した項目が見つかりません")
+                }
+                return found
+            case "failed":
+                throw APIClient.APIError.server(job.error ?? "サーバーでの保存に失敗しました")
+            default:
+                active[key] = job.progress * 0.5
+                try await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    private func fetch(_ libraryItem: LibraryItem, key: String, title: String, durationSec: Int?) async throws {
+        let url = try await api.mediaURL(libraryItem.fileUrl)
+        let progress = ProgressRelay { [weak self] fraction in
+            Task { @MainActor in self?.active[key] = 0.5 + fraction * 0.5 }
+        }
+        let (tmp, response) = try await URLSession.shared.download(from: url, delegate: progress)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw APIClient.APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        let ext = libraryItem.mode == .audio ? "m4a" : "mp4"
+        let filename = "\(UUID().uuidString).\(ext)"
+        let dest = dir.appendingPathComponent(filename)
+        try FileManager.default.moveItem(at: tmp, to: dest)
+        let size = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int) ?? libraryItem.sizeBytes
+        items.insert(DownloadedItem(id: key, videoId: libraryItem.id, mode: libraryItem.mode, title: title,
+                                    durationSec: durationSec ?? libraryItem.durationSec,
+                                    filename: filename, sizeBytes: size, savedAt: Date()), at: 0)
+        persist()
+    }
+
+    func delete(_ item: DownloadedItem) {
+        try? FileManager.default.removeItem(at: fileURL(item))
+        items.removeAll { $0.id == item.id }
+        persist()
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(items) {
+            try? data.write(to: indexURL, options: .atomic)
+        }
+    }
+}
+
+/// ダウンロードの進捗をクロージャで受け取るための URLSessionTaskDelegate。
+private final class ProgressRelay: NSObject, URLSessionDownloadDelegate, Sendable {
+    let onProgress: @Sendable (Double) -> Void
+
+    init(_ onProgress: @escaping @Sendable (Double) -> Void) {
+        self.onProgress = onProgress
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard totalBytesExpectedToWrite > 0 else { return }
+        onProgress(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+}

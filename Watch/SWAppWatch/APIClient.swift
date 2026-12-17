@@ -1,0 +1,225 @@
+import Foundation
+
+/// サーバー(/v1)のクライアント。接続先とトークンはビルド時にSecretsから
+/// Info.plistへ埋め込まれる(ソースには書かない)。
+final class APIClient: Sendable {
+    static let shared = APIClient()
+
+    enum APIError: LocalizedError {
+        case notConfigured
+        case server(String)
+        case badStatus(Int)
+
+        var errorDescription: String? {
+            switch self {
+            case .notConfigured: return "接続先が設定されていません"
+            case .server(let message): return message
+            case .badStatus(let code): return "サーバーエラー(\(code))"
+            }
+        }
+    }
+
+    /// 再生の可否。準備中(サーバーでダウンロード・変換中)なら進捗を返す。
+    enum StreamState: Sendable {
+        case ready(URL)
+        case preparing(progress: Double, retryAfter: Double)
+    }
+
+    private static func info(_ key: String) -> String {
+        let value = (Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "")
+            .trimmingCharacters(in: .whitespaces)
+        return value.hasPrefix("$(") ? "" : value
+    }
+
+    private let primaryBase = APIClient.info("ServerBaseURL")
+    /// Watch側でTailscaleが有効だと、公開URLのホスト名が tailnet 内の経路に解決されて
+    /// つながらないことがある(別アプリで確認済み)。その時に使う tailnet 内の直通URL。
+    private let fallbackBase = APIClient.info("ServerFallbackURL")
+    private let token = APIClient.info("ServerToken")
+
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 30
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }()
+
+    private let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        return d
+    }()
+
+    private let lock = NSLock()
+    private nonisolated(unsafe) var _resolved: String?
+    private var resolved: String? {
+        get { lock.withLock { _resolved } }
+        set { lock.withLock { _resolved = newValue } }
+    }
+
+    // MARK: - 接続先
+
+    private func base() async throws -> String {
+        if let resolved { return resolved }
+        guard !primaryBase.isEmpty else { throw APIError.notConfigured }
+        guard !fallbackBase.isEmpty else {
+            resolved = primaryBase
+            return primaryBase
+        }
+        // 公開URLと tailnet URL を同時に試し、先につながった方(公開URL優先)を使う
+        async let primaryOk = reachable(primaryBase)
+        async let fallbackOk = reachable(fallbackBase)
+        let (p, f) = await (primaryOk, fallbackOk)
+        let chosen = p || !f ? primaryBase : fallbackBase
+        resolved = chosen
+        return chosen
+    }
+
+    private func reachable(_ base: String) async -> Bool {
+        guard let url = URL(string: base + "/v1/sites") else { return false }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let (_, resp) = try? await session.data(for: req) else { return false }
+        return (resp as? HTTPURLResponse)?.statusCode == 200
+    }
+
+    /// 通信に失敗したら、次回は接続先を選び直す
+    func resetRoute() { resolved = nil }
+
+    // MARK: - 共通
+
+    private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [],
+                         body: [String: Any]? = nil, extraHeaders: [String: String] = [:])
+        async throws -> (Data, HTTPURLResponse) {
+        let base = try await base()
+        guard var comps = URLComponents(string: base + path) else { throw APIError.notConfigured }
+        if !query.isEmpty { comps.queryItems = query }
+        guard let url = comps.url else { throw APIError.notConfigured }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        for (k, v) in extraHeaders { req.setValue(v, forHTTPHeaderField: k) }
+        if let body {
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse else { throw APIError.badStatus(0) }
+            return (data, http)
+        } catch let error as URLError {
+            resetRoute()
+            throw error
+        }
+    }
+
+    private func get<T: Decodable>(_ type: T.Type, _ path: String, method: String = "GET",
+                                   query: [URLQueryItem] = [], body: [String: Any]? = nil) async throws -> T {
+        let (data, http) = try await request(path, method: method, query: query, body: body)
+        try check(data, http)
+        return try decoder.decode(T.self, from: data)
+    }
+
+    private func check(_ data: Data, _ http: HTTPURLResponse) throws {
+        guard (200..<300).contains(http.statusCode) else {
+            if let body = try? decoder.decode(APIErrorBody.self, from: data) {
+                throw APIError.server(body.error.message)
+            }
+            throw APIError.badStatus(http.statusCode)
+        }
+    }
+
+    private func encoded(_ id: String) -> String {
+        id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+    }
+
+    /// AVPlayer・ダウンロード用のURL。ヘッダを付けられないので ?token= で認証する。
+    func mediaURL(_ path: String, query: [URLQueryItem] = []) async throws -> URL {
+        let base = try await base()
+        guard var comps = URLComponents(string: base + path) else { throw APIError.notConfigured }
+        comps.queryItems = (comps.queryItems ?? []) + query + [URLQueryItem(name: "token", value: token)]
+        guard let url = comps.url else { throw APIError.notConfigured }
+        return url
+    }
+
+    // MARK: - API
+
+    func sites() async throws -> [Site] {
+        try await get(SitesResponse.self, "/v1/sites").sites
+    }
+
+    func search(_ q: String, site: String, page: Int) async throws -> SearchResponse {
+        try await get(SearchResponse.self, "/v1/search", query: [
+            URLQueryItem(name: "q", value: q), URLQueryItem(name: "site", value: site),
+            URLQueryItem(name: "page", value: String(page)),
+        ])
+    }
+
+    func video(_ id: String) async throws -> VideoDetail {
+        try await get(VideoDetail.self, "/v1/video/\(encoded(id))")
+    }
+
+    /// 再生できるか確かめる。先頭1バイトだけ取り、202(準備中)ならその進捗を返す。
+    func streamState(_ id: String, mode: Mode) async throws -> StreamState {
+        let path = "/v1/stream/\(encoded(id))"
+        let query = [URLQueryItem(name: "mode", value: mode.rawValue)]
+        let (data, http) = try await request(path, query: query, extraHeaders: ["Range": "bytes=0-0"])
+        if http.statusCode == 202 {
+            let p = try decoder.decode(PreparingResponse.self, from: data)
+            return .preparing(progress: p.progress, retryAfter: max(1, p.retryAfterSec))
+        }
+        try check(data, http)
+        return .ready(try await mediaURL(path, query: query))
+    }
+
+    func thumbnail(_ path: String) async throws -> Data {
+        let (data, http) = try await request(path)
+        try check(data, http)
+        return data
+    }
+
+    func save(_ id: String, mode: Mode) async throws -> String {
+        try await get(JobAccepted.self, "/v1/library", method: "POST",
+                      body: ["id": id, "mode": mode.rawValue]).jobId
+    }
+
+    func job(_ jobId: String) async throws -> JobResponse {
+        try await get(JobResponse.self, "/v1/jobs/\(jobId)")
+    }
+
+    func library() async throws -> [LibraryItem] {
+        try await get(LibraryResponse.self, "/v1/library").items
+    }
+
+    func deleteLibraryItem(_ itemId: String) async throws {
+        let (data, http) = try await request("/v1/library/\(itemId)", method: "DELETE")
+        try check(data, http)
+    }
+
+    func playlists() async throws -> [PlaylistSummary] {
+        try await get(PlaylistsResponse.self, "/v1/playlists").playlists
+    }
+
+    func playlist(_ pid: String) async throws -> Playlist {
+        try await get(Playlist.self, "/v1/playlists/\(pid)")
+    }
+
+    func createPlaylist(_ name: String) async throws -> Playlist {
+        try await get(Playlist.self, "/v1/playlists", method: "POST", body: ["name": name])
+    }
+
+    func deletePlaylist(_ pid: String) async throws {
+        let (data, http) = try await request("/v1/playlists/\(pid)", method: "DELETE")
+        try check(data, http)
+    }
+
+    func addToPlaylist(_ pid: String, id: String, mode: Mode) async throws -> Playlist {
+        try await get(Playlist.self, "/v1/playlists/\(pid)/items", method: "POST",
+                      body: ["id": id, "mode": mode.rawValue])
+    }
+
+    func removeFromPlaylist(_ pid: String, itemId: String) async throws -> Playlist {
+        try await get(Playlist.self, "/v1/playlists/\(pid)/items/\(itemId)", method: "DELETE")
+    }
+}
