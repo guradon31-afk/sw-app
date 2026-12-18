@@ -57,6 +57,15 @@ final class Player: ObservableObject {
     private var preloaded: (index: Int, item: AVPlayerItem)?
     /// このセッションで再生した動画(自動再生で同じ動画に戻らないように)
     private var playedIds: [String] = []
+    /// イヤホン向けの長時間再生の音声として開始できたか(アプリを閉じても鳴り続けられるか)
+    private var longFormActive = false
+    /// アプリを閉じている間は、動画も音声だけで流す
+    private var inBackground = false
+
+    /// 実際に取得する形式。アプリを閉じている間は動画も音声にする。
+    private func effectiveMode(_ item: PlayItem) -> Mode {
+        inBackground && longFormActive ? .audio : item.mode
+    }
 
     var current: PlayItem? { queue.indices.contains(index) ? queue[index] : nil }
     var hasNext: Bool { index + 1 < queue.count }
@@ -191,7 +200,7 @@ final class Player: ObservableObject {
             // サーバーで準備(ダウンロード・変換)が要る時は202が返るので、終わるまで待つ
             while true {
                 try Task.checkCancellation()
-                switch try await api.streamState(id, mode: item.mode) {
+                switch try await api.streamState(id, mode: effectiveMode(item)) {
                 case .ready(let url):
                     return url
                 case .preparing(let progress, let retryAfter):
@@ -317,22 +326,71 @@ final class Player: ObservableObject {
     /// オーディオセッションを開始する。失敗しても再生自体は止めない。
     private func activateAudioSession(for mode: Mode) async {
         let session = AVAudioSession.sharedInstance()
-        if mode == .audio {
-            // 音声は画面を閉じても止まらないよう、長時間再生の音声として開始する
-            // (UIBackgroundModes=audio。出力先はBluetoothイヤホン)
+        if longFormActive { return }
+        // 音声、またはBluetoothイヤホンにつないでいる時は、長時間再生の音声として開始する。
+        // こうするとアプリを閉じても鳴り続けられる(UIBackgroundModes=audio)。
+        let bluetooth = session.currentRoute.outputs.contains {
+            [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP].contains($0.portType)
+        }
+        if mode == .audio || bluetooth {
             do {
                 try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
-                if try await session.activate(options: []) { return }
+                if try await session.activate(options: []) {
+                    longFormActive = true
+                    return
+                }
             } catch {
                 print("[audio] longFormAudio activate failed: \(error)")
             }
         }
+        longFormActive = false
         // 動画、またはイヤホンが無い時は本体スピーカー向けで開始する(画面を閉じると止まる)
         do {
             try session.setCategory(.playback, mode: .moviePlayback, policy: .default)
             try session.setActive(true)
         } catch {
             print("[audio] default activate failed: \(error)")
+        }
+    }
+
+    // MARK: - アプリを閉じた時・開いた時
+
+    /// アプリを閉じた: 動画は同じ位置から音声だけに切り替えて鳴らし続ける(イヤホン時のみ)
+    func enterBackground() {
+        guard !inBackground, longFormActive, phase == .playing, current?.mode == .video else { return }
+        inBackground = true
+        switchCurrentMode()
+    }
+
+    /// アプリを開いた: 音声に切り替えていた動画を、同じ位置から映像付きに戻す
+    func enterForeground() {
+        guard inBackground else { return }
+        inBackground = false
+        if current?.mode == .video, phase == .playing || phase == .paused {
+            switchCurrentMode()
+        } else {
+            prepareNext()
+        }
+    }
+
+    /// 再生中の1本を、今の形式(effectiveMode)で同じ位置から取り直す
+    private func switchCurrentMode() {
+        guard let item = current else { return }
+        let position = elapsed
+        let wasPlaying = phase == .playing
+        prepareTask?.cancel()
+        preloaded = nil
+        loadTask?.cancel()
+        loadTask = Task { [weak self] in
+            guard let self, let url = try? await self.resolve(item, showProgress: false),
+                  !Task.isCancelled, self.current?.id == item.id else { return }
+            let playerItem = AVPlayerItem(url: url)
+            self.avPlayer.removeAllItems()
+            self.avPlayer.insert(playerItem, after: nil)
+            self.currentPlayerItem = playerItem
+            self.avPlayer.seek(to: CMTime(seconds: position, preferredTimescale: 600))
+            if wasPlaying { self.avPlayer.play() }
+            self.prepareNext()
         }
     }
 

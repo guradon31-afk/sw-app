@@ -5,6 +5,7 @@ struct SWAppWatchApp: App {
     @StateObject private var player = Player.shared
     @StateObject private var downloads = Downloads.shared
     @StateObject private var router = Router()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -12,6 +13,13 @@ struct SWAppWatchApp: App {
                 .environmentObject(player)
                 .environmentObject(downloads)
                 .environmentObject(router)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background: player.enterBackground()
+            case .active: player.enterForeground()
+            default: break
+            }
         }
     }
 }
