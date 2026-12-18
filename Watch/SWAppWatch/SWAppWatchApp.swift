@@ -4,31 +4,75 @@ import SwiftUI
 struct SWAppWatchApp: App {
     @StateObject private var player = Player.shared
     @StateObject private var downloads = Downloads.shared
+    @StateObject private var router = Router()
 
     var body: some Scene {
         WindowGroup {
             HomeView()
                 .environmentObject(player)
                 .environmentObject(downloads)
+                .environmentObject(router)
         }
+    }
+}
+
+/// 画面の行き先。画面遷移はすべてここに集め、ホームのNavigationStackで一括して扱う
+/// (画面ごとに遷移の仕組みを混ぜると、watchOSで戻されてしまう不具合が出たため)。
+enum Route: Hashable {
+    case search
+    case results(query: String, site: String)
+    case video(String)
+    case nowPlaying
+    case library
+    case playlists
+    case playlist(String)
+    case downloads
+}
+
+@MainActor
+final class Router: ObservableObject {
+    @Published var path: [Route] = []
+    /// サイトID → 表示名(サーバーの /v1/sites から)
+    @Published var siteNames: [String: String] = [:]
+
+    func go(_ route: Route) {
+        // 再生画面が既に積まれていれば、重ねずにそこまで戻る
+        if route == .nowPlaying, let index = path.lastIndex(of: .nowPlaying) {
+            path.removeSubrange((index + 1)...)
+            return
+        }
+        path.append(route)
     }
 }
 
 struct HomeView: View {
     @EnvironmentObject private var player: Player
+    @EnvironmentObject private var router: Router
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $router.path) {
             List {
                 if let item = player.current {
-                    NavigationLink { NowPlayingView() } label: {
+                    NavigationLink(value: Route.nowPlaying) {
                         ItemRow(title: item.title, subtitle: "再生中", icon: "waveform")
                     }
                 }
-                NavigationLink { SearchView() } label: { Label("検索", systemImage: "magnifyingglass") }
-                NavigationLink { LibraryView() } label: { Label("ライブラリ", systemImage: "tray.full") }
-                NavigationLink { PlaylistsView() } label: { Label("プレイリスト", systemImage: "music.note.list") }
-                NavigationLink { DownloadsView() } label: { Label("Watch内", systemImage: "applewatch") }
+                NavigationLink(value: Route.search) { Label("検索", systemImage: "magnifyingglass") }
+                NavigationLink(value: Route.library) { Label("ライブラリ", systemImage: "tray.full") }
+                NavigationLink(value: Route.playlists) { Label("プレイリスト", systemImage: "music.note.list") }
+                NavigationLink(value: Route.downloads) { Label("Watch内", systemImage: "applewatch") }
+            }
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .search: SearchView()
+                case .results(let query, let site): SearchResultsView(query: query, site: site)
+                case .video(let id): VideoDetailView(videoId: id)
+                case .nowPlaying: NowPlayingView()
+                case .library: LibraryView()
+                case .playlists: PlaylistsView()
+                case .playlist(let pid): PlaylistDetailView(pid: pid)
+                case .downloads: DownloadsView()
+                }
             }
         }
     }

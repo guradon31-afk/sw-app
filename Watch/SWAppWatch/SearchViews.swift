@@ -2,10 +2,10 @@ import SwiftUI
 
 /// 検索。サイトの選択肢はサーバー(/v1/sites)から受け取る。
 struct SearchView: View {
+    @EnvironmentObject private var router: Router
     @State private var query = ""
     @State private var sites: [Site] = []
     @State private var site = "all"
-    @State private var submitted: String?
     @AppStorage("recentQueries") private var recentRaw = ""
 
     private var recent: [String] { recentRaw.split(separator: "\n").map(String.init) }
@@ -27,11 +27,11 @@ struct SearchView: View {
             }
         }
         .navigationTitle("検索")
-        .navigationDestination(item: $submitted) { q in
-            SearchResultsView(query: q, site: site, siteNames: Dictionary(uniqueKeysWithValues: sites.map { ($0.id, $0.name) }))
-        }
         .task {
-            if sites.isEmpty, let loaded = try? await APIClient.shared.sites() { sites = loaded }
+            if sites.isEmpty, let loaded = try? await APIClient.shared.sites() {
+                sites = loaded
+                router.siteNames = Dictionary(uniqueKeysWithValues: loaded.map { ($0.id, $0.name) })
+            }
         }
     }
 
@@ -39,14 +39,15 @@ struct SearchView: View {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         recentRaw = ([q] + recent.filter { $0 != q }).prefix(8).joined(separator: "\n")
-        submitted = q
+        router.go(.results(query: q, site: site))
     }
 }
 
 struct SearchResultsView: View {
     let query: String
     let site: String
-    let siteNames: [String: String]
+
+    @EnvironmentObject private var router: Router
 
     @State private var items: [SearchItem] = []
     @State private var nextPage: Int? = 1
@@ -58,9 +59,9 @@ struct SearchResultsView: View {
                   retry: { Task { await loadMore() } }) {
             List {
                 ForEach(items) { item in
-                    NavigationLink(value: item.id) {
+                    NavigationLink(value: Route.video(item.id)) {
                         ItemRow(title: item.title,
-                                subtitle: joined(site == "all" ? siteNames[item.site] : nil,
+                                subtitle: joined(site == "all" ? router.siteNames[item.site] : nil,
                                                  formatDuration(item.durationSec), item.channel),
                                 thumbnail: item.thumbnailUrl)
                     }
@@ -72,7 +73,6 @@ struct SearchResultsView: View {
             }
         }
         .navigationTitle(query)
-        .navigationDestination(for: String.self) { VideoDetailView(videoId: $0) }
         .task { if items.isEmpty { await loadMore() } }
     }
 

@@ -4,10 +4,10 @@ import SwiftUI
 struct LibraryView: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var downloads: Downloads
+    @EnvironmentObject private var router: Router
     @State private var items: [LibraryItem] = []
     @State private var loading = false
     @State private var error: String?
-    @State private var showPlayer = false
 
     var body: some View {
         LoadState(loading: loading, error: error, isEmpty: items.isEmpty, emptyText: "保存した動画はありません",
@@ -37,7 +37,6 @@ struct LibraryView: View {
             }
         }
         .navigationTitle("ライブラリ")
-        .navigationDestination(isPresented: $showPlayer) { NowPlayingView() }
         .task { await load() }
         .refreshable { await load() }
     }
@@ -46,7 +45,7 @@ struct LibraryView: View {
         let source: PlayItem.Source = downloads.item(item.id, item.mode).map { .local(downloads.fileURL($0)) }
             ?? .libraryFile(path: item.fileUrl)
         player.play([PlayItem(title: item.title, mode: item.mode, durationSec: item.durationSec, source: source)])
-        showPlayer = true
+        router.go(.nowPlaying)
     }
 
     private func load() async {
@@ -70,7 +69,7 @@ struct LibraryView: View {
 struct DownloadsView: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var downloads: Downloads
-    @State private var showPlayer = false
+    @EnvironmentObject private var router: Router
 
     var body: some View {
         List {
@@ -102,7 +101,6 @@ struct DownloadsView: View {
             }
         }
         .navigationTitle("Watch内")
-        .navigationDestination(isPresented: $showPlayer) { NowPlayingView() }
     }
 
     /// 選んだものから順に、Watch内の全部を続けて再生する
@@ -111,6 +109,6 @@ struct DownloadsView: View {
             PlayItem(title: $0.title, mode: $0.mode, durationSec: $0.durationSec, source: .local(downloads.fileURL($0)))
         }
         player.play(items, startAt: offset)
-        showPlayer = true
+        router.go(.nowPlaying)
     }
 }

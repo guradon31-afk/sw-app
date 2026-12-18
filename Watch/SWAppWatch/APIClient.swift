@@ -59,6 +59,8 @@ final class APIClient: Sendable {
 
     // MARK: - 接続先
 
+    private nonisolated(unsafe) var _resolving: Task<String, Never>?
+
     private func base() async throws -> String {
         if let resolved { return resolved }
         guard !primaryBase.isEmpty else { throw APIError.notConfigured }
@@ -66,11 +68,22 @@ final class APIClient: Sendable {
             resolved = primaryBase
             return primaryBase
         }
-        // 公開URLと tailnet URL を同時に試し、先につながった方(公開URL優先)を使う
-        async let primaryOk = reachable(primaryBase)
-        async let fallbackOk = reachable(fallbackBase)
-        let (p, f) = await (primaryOk, fallbackOk)
-        let chosen = p || !f ? primaryBase : fallbackBase
+        // サムネイルなどが同時に来ても、接続先の確認は1回だけにする
+        let task: Task<String, Never> = lock.withLock {
+            if let running = _resolving { return running }
+            let primary = primaryBase, fallback = fallbackBase
+            let created = Task<String, Never> {
+                // 公開URLと tailnet URL を同時に試し、つながった方(公開URL優先)を使う
+                async let primaryOk = self.reachable(primary)
+                async let fallbackOk = self.reachable(fallback)
+                let (p, f) = await (primaryOk, fallbackOk)
+                return p || !f ? primary : fallback
+            }
+            _resolving = created
+            return created
+        }
+        let chosen = await task.value
+        lock.withLock { _resolving = nil }
         resolved = chosen
         return chosen
     }

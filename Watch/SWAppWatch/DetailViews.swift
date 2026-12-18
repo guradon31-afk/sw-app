@@ -7,9 +7,9 @@ struct VideoDetailView: View {
 
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var downloads: Downloads
+    @EnvironmentObject private var router: Router
     @State private var detail: VideoDetail?
     @State private var error: String?
-    @State private var showPlayer = false
     @State private var showPlaylistPicker = false
 
     var body: some View {
@@ -50,7 +50,6 @@ struct VideoDetailView: View {
                 ProgressView()
             }
         }
-        .navigationDestination(isPresented: $showPlayer) { NowPlayingView() }
         .sheet(isPresented: $showPlaylistPicker) {
             if let detail { PlaylistPicker(videoId: detail.id, modes: modes(detail)) }
         }
@@ -87,7 +86,7 @@ struct VideoDetailView: View {
         let source: PlayItem.Source = downloads.item(detail.id, mode).map { .local(downloads.fileURL($0)) }
             ?? .stream(id: detail.id)
         player.play([PlayItem(title: detail.title, mode: mode, durationSec: detail.durationSec, source: source)])
-        showPlayer = true
+        router.go(.nowPlaying)
     }
 
     private func load() async {

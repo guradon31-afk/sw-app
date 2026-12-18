@@ -14,7 +14,7 @@ struct PlaylistsView: View {
             if loading && playlists.isEmpty { ProgressView() }
             if let error { Text(error).font(.caption2).foregroundStyle(.red) }
             ForEach(playlists) { p in
-                NavigationLink(value: p.pid) {
+                NavigationLink(value: Route.playlist(p.pid)) {
                     ItemRow(title: p.name, subtitle: "\(p.itemCount)件", icon: "music.note.list")
                 }
                 .swipeActions {
@@ -25,7 +25,6 @@ struct PlaylistsView: View {
             }
         }
         .navigationTitle("プレイリスト")
-        .navigationDestination(for: String.self) { PlaylistDetailView(pid: $0) }
         .task { await load() }
         .refreshable { await load() }
     }
@@ -64,9 +63,9 @@ struct PlaylistDetailView: View {
 
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var downloads: Downloads
+    @EnvironmentObject private var router: Router
     @State private var playlist: Playlist?
     @State private var error: String?
-    @State private var showPlayer = false
 
     var body: some View {
         Group {
@@ -99,7 +98,6 @@ struct PlaylistDetailView: View {
                 ProgressView()
             }
         }
-        .navigationDestination(isPresented: $showPlayer) { NowPlayingView() }
         .task { await load() }
     }
 
@@ -118,7 +116,7 @@ struct PlaylistDetailView: View {
             return PlayItem(title: entry.title, mode: entry.mode, durationSec: entry.durationSec, source: source)
         }
         player.play(items, startAt: offset)
-        showPlayer = true
+        router.go(.nowPlaying)
     }
 
     private func load() async {
