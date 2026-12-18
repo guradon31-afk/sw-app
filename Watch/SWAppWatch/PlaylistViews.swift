@@ -113,7 +113,8 @@ struct PlaylistDetailView: View {
             } else {
                 source = .stream(id: entry.id)
             }
-            return PlayItem(title: entry.title, mode: entry.mode, durationSec: entry.durationSec, source: source)
+            return PlayItem(title: entry.title, mode: entry.mode, durationSec: entry.durationSec, source: source,
+                            videoId: entry.id)
         }
         player.play(items, startAt: offset)
         router.go(.nowPlaying)

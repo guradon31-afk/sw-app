@@ -104,11 +104,16 @@ struct ChannelView: View {
     @State private var nextPage: Int? = 1
     @State private var loading = false
     @State private var error: String?
+    /// nil: 未確認 / "local": このアプリで登録済み / "youtube": YouTube側で登録済み / "": 未登録
+    @State private var subscription: String?
 
     var body: some View {
         LoadState(loading: loading, error: error, isEmpty: items.isEmpty, emptyText: "動画がありません",
                   retry: { Task { await loadMore() } }) {
             List {
+                if !isFeed, let subscription {
+                    subscribeButton(subscription)
+                }
                 ForEach(items) { item in
                     if item.isChannel {
                         NavigationLink(value: Route.channel(id: item.id, name: item.title)) {
@@ -130,7 +135,45 @@ struct ChannelView: View {
             }
         }
         .navigationTitle(name ?? initialName ?? "チャンネル")
-        .task { if items.isEmpty { await loadMore() } }
+        .task {
+            if items.isEmpty { await loadMore() }
+            if !isFeed, subscription == nil { await loadSubscription() }
+        }
+    }
+
+    @ViewBuilder
+    private func subscribeButton(_ state: String) -> some View {
+        switch state {
+        case "youtube":
+            Label("登録済み(YouTube)", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+        case "local":
+            Button { Task { await toggleSubscription(false) } } label: {
+                Label("登録済み", systemImage: "checkmark.circle.fill")
+            }
+        default:
+            Button { Task { await toggleSubscription(true) } } label: {
+                Label("登録する", systemImage: "plus.circle")
+            }
+        }
+    }
+
+    private func loadSubscription() async {
+        let subs = (try? await APIClient.shared.subscriptions()) ?? []
+        subscription = subs.first { $0.id == channelId }?.source ?? ""
+    }
+
+    private func toggleSubscription(_ on: Bool) async {
+        do {
+            if on {
+                try await APIClient.shared.subscribe(id: channelId, name: name ?? initialName ?? channelId)
+                subscription = "local"
+            } else {
+                try await APIClient.shared.unsubscribe(id: channelId)
+                subscription = ""
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     private func loadMore() async {

@@ -43,6 +43,16 @@ struct VideoDetail: Codable, Hashable, Sendable {
     let modes: [String]
 }
 
+struct SubscriptionInfo: Codable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let source: String   // "local"(このアプリで登録) / "youtube"(YouTube側の登録)
+}
+
+struct SubscriptionsResponse: Codable, Sendable {
+    let subscriptions: [SubscriptionInfo]
+}
+
 struct FeedInfo: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let site: String

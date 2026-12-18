@@ -95,7 +95,8 @@ struct VideoDetailView: View {
         // Watchに保存済みならそれを使う(圏外でも再生でき、通信も減る)
         let source: PlayItem.Source = downloads.item(detail.id, mode).map { .local(downloads.fileURL($0)) }
             ?? .stream(id: detail.id)
-        player.play([PlayItem(title: detail.title, mode: mode, durationSec: detail.durationSec, source: source)])
+        player.play([PlayItem(title: detail.title, mode: mode, durationSec: detail.durationSec, source: source,
+                              videoId: detail.id, channel: detail.channel, channelId: detail.channelId)])
         router.go(.nowPlaying)
     }
 

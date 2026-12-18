@@ -68,7 +68,8 @@ struct LibraryView: View {
     private func play(_ item: LibraryItem) {
         let source: PlayItem.Source = downloads.item(item.id, item.mode).map { .local(downloads.fileURL($0)) }
             ?? .libraryFile(path: item.fileUrl)
-        player.play([PlayItem(title: item.title, mode: item.mode, durationSec: item.durationSec, source: source)])
+        player.play([PlayItem(title: item.title, mode: item.mode, durationSec: item.durationSec, source: source,
+                              videoId: item.id)])
         router.go(.nowPlaying)
     }
 
@@ -143,7 +144,8 @@ struct DownloadsView: View {
     /// 選んだものから順に、Watch内の全部を続けて再生する
     private func playAll(from offset: Int) {
         let items = downloads.items.map {
-            PlayItem(title: $0.title, mode: $0.mode, durationSec: $0.durationSec, source: .local(downloads.fileURL($0)))
+            PlayItem(title: $0.title, mode: $0.mode, durationSec: $0.durationSec, source: .local(downloads.fileURL($0)),
+                     videoId: $0.videoId)
         }
         player.play(items, startAt: offset)
         router.go(.nowPlaying)

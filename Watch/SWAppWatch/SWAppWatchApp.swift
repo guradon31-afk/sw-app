@@ -74,7 +74,9 @@ struct HomeView: View {
                     }
                 }
             }
-            .task { if let loaded = try? await APIClient.shared.feeds() { feeds = loaded } }
+            .task(id: router.path.isEmpty) {
+                if router.path.isEmpty, let loaded = try? await APIClient.shared.feeds() { feeds = loaded }
+            }
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .search: SearchView()

@@ -185,6 +185,30 @@ final class APIClient: Sendable {
                       query: [URLQueryItem(name: "page", value: String(page))])
     }
 
+    /// 視聴履歴に記録する(失敗しても再生には影響させない)
+    func addHistory(id: String, mode: Mode, title: String, channel: String?, channelId: String?,
+                    durationSec: Int?) async {
+        var body: [String: Any] = ["id": id, "mode": mode.rawValue, "title": title]
+        if let channel { body["channel"] = channel }
+        if let channelId { body["channel_id"] = channelId }
+        if let durationSec { body["duration_sec"] = durationSec }
+        _ = try? await request("/v1/history", method: "POST", body: body)
+    }
+
+    func subscriptions() async throws -> [SubscriptionInfo] {
+        try await get(SubscriptionsResponse.self, "/v1/subscriptions").subscriptions
+    }
+
+    func subscribe(id: String, name: String) async throws {
+        let (data, http) = try await request("/v1/subscriptions", method: "POST", body: ["id": id, "name": name])
+        try check(data, http)
+    }
+
+    func unsubscribe(id: String) async throws {
+        let (data, http) = try await request("/v1/subscriptions/\(encoded(id))", method: "DELETE")
+        try check(data, http)
+    }
+
     func video(_ id: String) async throws -> VideoDetail {
         try await get(VideoDetail.self, "/v1/video/\(encoded(id))")
     }

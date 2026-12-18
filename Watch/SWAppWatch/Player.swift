@@ -15,6 +15,10 @@ struct PlayItem: Identifiable, Hashable, Sendable {
     let mode: Mode
     let durationSec: Int?
     let source: Source
+    /// 視聴履歴に記録するための情報("<サイト>:<動画ID>" など)
+    var videoId: String? = nil
+    var channel: String? = nil
+    var channelId: String? = nil
 }
 
 /// 再生の管理。キュー(プレイリスト)を順に再生し、サーバーで準備が要る動画は
@@ -176,6 +180,13 @@ final class Player: ObservableObject {
         avPlayer.play()
         phase = .playing
         updateNowPlaying()
+        if let item = current, let videoId = item.videoId {
+            let api = self.api
+            Task {
+                await api.addHistory(id: videoId, mode: item.mode, title: item.title, channel: item.channel,
+                                     channelId: item.channelId, durationSec: item.durationSec)
+            }
+        }
     }
 
     private func observe(_ item: AVPlayerItem) {
