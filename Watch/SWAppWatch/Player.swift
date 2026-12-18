@@ -107,9 +107,8 @@ final class Player: ObservableObject {
         })
         // watchOSに勝手に止められた時(画面オフ・アプリを閉じた・割り込み)に再開する
         notificationObservers.append(center.addObserver(
-            forName: AVPlayer.rateDidChangeNotification, object: avPlayer, queue: .main) { [weak self] note in
-            let reason = note.userInfo?[AVPlayer.rateDidChangeReasonKey] as? AVPlayer.RateDidChangeReason
-            MainActor.assumeIsolated { self?.handleRateChange(reason: reason) }
+            forName: AVPlayer.rateDidChangeNotification, object: avPlayer, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleRateChange() }
         })
         notificationObservers.append(center.addObserver(
             forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
@@ -118,7 +117,13 @@ final class Player: ObservableObject {
             let options = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
                 .map(AVAudioSession.InterruptionOptions.init(rawValue:)) ?? []
             MainActor.assumeIsolated {
-                guard let self, type == .ended, self.phase == .playing else { return }
+                guard let self else { return }
+                if type == .began {
+                    self.interrupted = true
+                    return
+                }
+                self.interrupted = false
+                guard type == .ended, self.phase == .playing else { return }
                 if options.contains(.shouldResume) || self.longFormActive { self.avPlayer.play() }
             }
         })
@@ -405,22 +410,23 @@ final class Player: ObservableObject {
 
     // MARK: - 予期しない一時停止
 
-    /// こちらは再生中のつもりなのに、アプリが閉じられた等で止められた時に再開する
-    private func handleRateChange(reason: AVPlayer.RateDidChangeReason?) {
-        guard avPlayer.rate == 0, phase == .playing, currentPlayerItem != nil else { return }
-        switch reason {
-        case .appBackgrounded:
-            // 動画は音声だけに切り替えて続ける(イヤホン時のみ)。音声はそのまま再開する
-            if current?.mode == .video, longFormActive {
-                enterBackground()
-            } else if longFormActive {
-                avPlayer.play()
-            }
-        case .audioSessionInterrupted:
-            break  // 割り込みが終わった時に interruptionNotification 側で再開する
-        default:
-            break  // 自分で止めた(togglePlayPause)時など
+    /// 電話などの割り込み中(この間は再開しない)
+    private var interrupted = false
+
+    /// こちらは再生中のつもりなのに止まった時(画面オフ・アプリを閉じた等でwatchOSに止められた)に再開する。
+    /// 自分で止める時は先に phase を .paused にしているので、ここには来ない。
+    private func handleRateChange() {
+        guard avPlayer.rate == 0, phase == .playing, !interrupted,
+              let item = avPlayer.currentItem, item === currentPlayerItem else { return }
+        // 最後まで再生して止まった時は、終わりの処理(handleEnd)に任せる
+        if item.duration.isNumeric, item.currentTime() >= item.duration - CMTime(seconds: 0.5, preferredTimescale: 600) {
+            return
         }
+        guard longFormActive else { return }  // スピーカー再生は閉じると止まる(watchOSの決まり)
+        if current?.mode == .video, sceneInactive || inBackground == false {
+            enterBackground()  // 動画は音声だけに切り替えて続ける
+        }
+        avPlayer.play()
     }
 
     /// 動画と音声のみを切り替える(同じ位置から続ける)
