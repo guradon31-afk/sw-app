@@ -388,7 +388,7 @@ final class Player: ObservableObject {
             self.avPlayer.removeAllItems()
             self.avPlayer.insert(playerItem, after: nil)
             self.currentPlayerItem = playerItem
-            self.avPlayer.seek(to: CMTime(seconds: position, preferredTimescale: 600))
+            self.avPlayer.seek(to: CMTime(seconds: position, preferredTimescale: 600)) { _ in }
             if wasPlaying { self.avPlayer.play() }
             self.prepareNext()
         }
