@@ -66,7 +66,7 @@ struct FeedsResponse: Codable, Sendable {
 
 struct ChannelResponse: Codable, Sendable {
     let id: String
-    let site: String
+    let site: String?
     let name: String?
     let items: [SearchItem]
     let nextPage: Int?
