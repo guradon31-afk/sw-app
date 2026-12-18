@@ -162,11 +162,29 @@ final class Player: ObservableObject {
         updateNowPlaying()
     }
 
+    /// 次へ。キューに次が無ければ、その場で次の動画(自動再生と同じ候補)を探して進む。
     func next() {
-        guard hasNext else { return }
-        index += 1
-        load()
+        if hasNext {
+            index += 1
+            load()
+            return
+        }
+        guard let item = current, item.videoId != nil else { return }
+        prepareTask?.cancel()
+        autoplayMessage = "次の動画を探しています…"
+        Task {
+            defer { autoplayMessage = nil }
+            // 自動再生がオフでも、ボタンを押した時は「おすすめ」から選ぶ
+            guard let pick = await autoplayCandidate(after: item, forceRelated: true),
+                  current?.id == item.id else { return }
+            queue.append(pick)
+            index = queue.count - 1
+            load()
+        }
     }
+
+    /// 次へ進めるか(動画IDが分かっていれば、候補を探して進める)
+    var canGoNext: Bool { hasNext || current?.videoId != nil }
 
     func previous() {
         if elapsed > 5 || !hasPrevious {
@@ -345,9 +363,10 @@ final class Player: ObservableObject {
     // MARK: - 自動再生
 
     /// 自動再生の次の候補(設定がオフなら nil)。投稿者の他の動画・おすすめから、まだ見ていないものを選ぶ。
-    private func autoplayCandidate(after item: PlayItem) async -> PlayItem? {
-        let mode = AutoplayMode(rawValue: UserDefaults.standard.string(forKey: "autoplayMode") ?? "")
+    private func autoplayCandidate(after item: PlayItem, forceRelated: Bool = false) async -> PlayItem? {
+        var mode = AutoplayMode(rawValue: UserDefaults.standard.string(forKey: "autoplayMode") ?? "")
             ?? .related
+        if forceRelated, mode == .off { mode = .related }
         guard mode != .off, let videoId = item.videoId else { return nil }
         var candidates: [SearchItem] = []
         if mode == .channel, let channelId = item.channelId {

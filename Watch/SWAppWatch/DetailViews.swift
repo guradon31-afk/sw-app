@@ -237,7 +237,7 @@ struct NowPlayingView: View {
             }
             Button { player.skip(30); scheduleHide() } label: { Image(systemName: "goforward.30") }
             Button { player.next(); scheduleHide() } label: { Image(systemName: "forward.fill") }
-                .disabled(!player.hasNext)
+                .disabled(!player.canGoNext)
 
         }
         .buttonStyle(.plain)
