@@ -175,6 +175,16 @@ final class APIClient: Sendable {
                       query: [URLQueryItem(name: "page", value: String(page))])
     }
 
+    /// アカウントの一覧(サーバーにCookieが置かれている時だけ返る)
+    func feeds() async throws -> [FeedInfo] {
+        try await get(FeedsResponse.self, "/v1/feeds").feeds
+    }
+
+    func feed(_ id: String, page: Int) async throws -> ChannelResponse {
+        try await get(ChannelResponse.self, "/v1/feed/\(encoded(id))",
+                      query: [URLQueryItem(name: "page", value: String(page))])
+    }
+
     func video(_ id: String) async throws -> VideoDetail {
         try await get(VideoDetail.self, "/v1/video/\(encoded(id))")
     }

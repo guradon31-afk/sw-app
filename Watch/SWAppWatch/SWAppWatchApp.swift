@@ -23,6 +23,7 @@ enum Route: Hashable {
     case results(query: String, site: String)
     case video(String)
     case channel(id: String, name: String?)
+    case feed(id: String, name: String)
     case nowPlaying
     case library
     case playlists
@@ -49,6 +50,7 @@ final class Router: ObservableObject {
 struct HomeView: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var router: Router
+    @State private var feeds: [FeedInfo] = []
 
     var body: some View {
         NavigationStack(path: $router.path) {
@@ -62,13 +64,24 @@ struct HomeView: View {
                 NavigationLink(value: Route.library) { Label("ライブラリ", systemImage: "tray.full") }
                 NavigationLink(value: Route.playlists) { Label("プレイリスト", systemImage: "music.note.list") }
                 NavigationLink(value: Route.downloads) { Label("Watch内", systemImage: "applewatch") }
+                if !feeds.isEmpty {
+                    Section("アカウント") {
+                        ForEach(feeds) { feed in
+                            NavigationLink(value: Route.feed(id: feed.id, name: feed.name)) {
+                                ItemRow(title: feed.name, subtitle: feed.siteName, icon: "person.crop.circle")
+                            }
+                        }
+                    }
+                }
             }
+            .task { if let loaded = try? await APIClient.shared.feeds() { feeds = loaded } }
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .search: SearchView()
                 case .results(let query, let site): SearchResultsView(query: query, site: site)
                 case .video(let id): VideoDetailView(videoId: id)
                 case .channel(let id, let name): ChannelView(channelId: id, initialName: name)
+                case .feed(let id, let name): ChannelView(channelId: id, initialName: name, isFeed: true)
                 case .nowPlaying: NowPlayingView()
                 case .library: LibraryView()
                 case .playlists: PlaylistsView()

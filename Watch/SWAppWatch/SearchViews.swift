@@ -93,10 +93,11 @@ struct SearchResultsView: View {
 }
 
 
-/// 投稿者(チャンネル)の動画一覧。新しい順。
+/// 投稿者(チャンネル)の動画一覧(新しい順)。アカウントの一覧(履歴など)もこの画面で出す。
 struct ChannelView: View {
     let channelId: String
     let initialName: String?
+    var isFeed = false
 
     @State private var name: String?
     @State private var items: [SearchItem] = []
@@ -109,10 +110,17 @@ struct ChannelView: View {
                   retry: { Task { await loadMore() } }) {
             List {
                 ForEach(items) { item in
-                    NavigationLink(value: Route.video(item.id)) {
-                        ItemRow(title: item.title,
-                                subtitle: joined(formatDuration(item.durationSec), formatDate(item.publishedAt)),
-                                thumbnail: item.thumbnailUrl)
+                    if item.isChannel {
+                        NavigationLink(value: Route.channel(id: item.id, name: item.title)) {
+                            ItemRow(title: item.title, icon: "person.crop.circle")
+                        }
+                    } else {
+                        NavigationLink(value: Route.video(item.id)) {
+                            ItemRow(title: item.title,
+                                    subtitle: joined(formatDuration(item.durationSec),
+                                                     isFeed ? item.channel : formatDate(item.publishedAt)),
+                                    thumbnail: item.thumbnailUrl)
+                        }
                     }
                 }
                 if nextPage != nil {
@@ -130,7 +138,8 @@ struct ChannelView: View {
         loading = true
         error = nil
         do {
-            let result = try await APIClient.shared.channel(channelId, page: page)
+            let result = isFeed ? try await APIClient.shared.feed(channelId, page: page)
+                                : try await APIClient.shared.channel(channelId, page: page)
             if let n = result.name { name = n }
             let known = Set(items.map(\.id))
             items += result.items.filter { !known.contains($0.id) }

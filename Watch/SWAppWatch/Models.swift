@@ -17,9 +17,13 @@ struct SearchItem: Codable, Hashable, Identifiable, Sendable {
     let title: String
     let channel: String?
     let durationSec: Int?
-    let thumbnailUrl: String
+    let thumbnailUrl: String?
     let publishedAt: String?
     let channelId: String?
+    /// アカウントの一覧でだけ付く: "video" か "channel"
+    let kind: String?
+
+    var isChannel: Bool { kind == "channel" }
 }
 
 struct SearchResponse: Codable, Sendable {
@@ -37,6 +41,17 @@ struct VideoDetail: Codable, Hashable, Sendable {
     let description: String
     let thumbnailUrl: String
     let modes: [String]
+}
+
+struct FeedInfo: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let site: String
+    let name: String
+    let siteName: String
+}
+
+struct FeedsResponse: Codable, Sendable {
+    let feeds: [FeedInfo]
 }
 
 struct ChannelResponse: Codable, Sendable {
