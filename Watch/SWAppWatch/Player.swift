@@ -423,10 +423,11 @@ final class Player: ObservableObject {
             return
         }
         guard longFormActive else { return }  // スピーカー再生は閉じると止まる(watchOSの決まり)
-        if current?.mode == .video, sceneInactive || inBackground == false {
-            enterBackground()  // 動画は音声だけに切り替えて続ける
+        if current?.mode == .video, sceneInactive, !inBackground {
+            enterBackground()  // 画面オフ中の動画は、音声だけに切り替えて続ける
+        } else {
+            avPlayer.play()
         }
-        avPlayer.play()
     }
 
     /// 動画と音声のみを切り替える(同じ位置から続ける)
