@@ -21,8 +21,11 @@ struct PlayItem: Identifiable, Hashable, Sendable {
     var channelId: String? = nil
 }
 
-/// 再生の管理。キュー(プレイリスト)を順に再生し、サーバーで準備が要る動画は
-/// 準備が終わるまで待ってから再生する。
+/// 再生の管理。キュー(プレイリスト)を順に再生する。
+///
+/// 画面を閉じた状態(バックグラウンド)では、音が止まった瞬間にアプリが眠らされるため、
+/// 「終わってから次を探す」と続かない。そこで再生が始まった時点で次の1本を用意して
+/// AVQueuePlayer に積んでおき、終わったらWatch自身が切り替えるようにしている。
 @MainActor
 final class Player: ObservableObject {
     static let shared = Player()
@@ -41,16 +44,19 @@ final class Player: ObservableObject {
     @Published private(set) var index = 0
     @Published private(set) var elapsed: Double = 0
     @Published private(set) var duration: Double = 0
+    @Published private(set) var autoplayMessage: String?
 
-    let avPlayer = AVPlayer()
+    let avPlayer = AVQueuePlayer()
     private let api = APIClient.shared
     private var loadTask: Task<Void, Never>?
-    private var endObserver: NSObjectProtocol?
-    private var failObserver: NSObjectProtocol?
+    private var prepareTask: Task<Void, Never>?
     private var timeObserver: Any?
+    private var notificationObservers: [NSObjectProtocol] = []
+    /// いま再生中の AVPlayerItem と、次に積んである分
+    private var currentPlayerItem: AVPlayerItem?
+    private var preloaded: (index: Int, item: AVPlayerItem)?
     /// このセッションで再生した動画(自動再生で同じ動画に戻らないように)
     private var playedIds: [String] = []
-    @Published private(set) var autoplayMessage: String?
 
     var current: PlayItem? { queue.indices.contains(index) ? queue[index] : nil }
     var hasNext: Bool { index + 1 < queue.count }
@@ -68,6 +74,20 @@ final class Player: ObservableObject {
                 }
             }
         }
+        let center = NotificationCenter.default
+        notificationObservers.append(center.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
+            let ended = note.object as? AVPlayerItem
+            MainActor.assumeIsolated { self?.handleEnd(of: ended) }
+        })
+        notificationObservers.append(center.addObserver(
+            forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
+            let failed = note.object as? AVPlayerItem
+            MainActor.assumeIsolated {
+                guard let self, failed === self.currentPlayerItem else { return }
+                self.phase = .failed("再生が途中で止まりました")
+            }
+        })
     }
 
     // MARK: - 操作
@@ -117,8 +137,11 @@ final class Player: ObservableObject {
 
     func stop() {
         loadTask?.cancel()
+        prepareTask?.cancel()
         avPlayer.pause()
-        avPlayer.replaceCurrentItem(with: nil)
+        avPlayer.removeAllItems()
+        currentPlayerItem = nil
+        preloaded = nil
         queue = []
         index = 0
         phase = .idle
@@ -132,8 +155,11 @@ final class Player: ObservableObject {
 
     private func load() {
         loadTask?.cancel()
+        prepareTask?.cancel()
         avPlayer.pause()
-        avPlayer.replaceCurrentItem(with: nil)
+        avPlayer.removeAllItems()
+        currentPlayerItem = nil
+        preloaded = nil
         elapsed = 0
         duration = Double(current?.durationSec ?? 0)
         guard let item = current else { return }
@@ -142,7 +168,7 @@ final class Player: ObservableObject {
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let url = try await self.resolve(item)
+                let url = try await self.resolve(item, showProgress: true)
                 try Task.checkCancellation()
                 await self.activateAudioSession(for: item.mode)
                 self.start(url)
@@ -155,7 +181,7 @@ final class Player: ObservableObject {
         }
     }
 
-    private func resolve(_ item: PlayItem) async throws -> URL {
+    private func resolve(_ item: PlayItem, showProgress: Bool) async throws -> URL {
         switch item.source {
         case .local(let url):
             return url
@@ -169,7 +195,7 @@ final class Player: ObservableObject {
                 case .ready(let url):
                     return url
                 case .preparing(let progress, let retryAfter):
-                    phase = .preparing(progress)
+                    if showProgress { phase = .preparing(progress) }
                     try await Task.sleep(for: .seconds(retryAfter))
                 }
             }
@@ -178,10 +204,16 @@ final class Player: ObservableObject {
 
     private func start(_ url: URL) {
         let playerItem = AVPlayerItem(url: url)
-        observe(playerItem)
-        avPlayer.replaceCurrentItem(with: playerItem)
+        avPlayer.removeAllItems()
+        avPlayer.insert(playerItem, after: nil)
+        currentPlayerItem = playerItem
         avPlayer.play()
         phase = .playing
+        becameCurrent()
+    }
+
+    /// 再生が始まった(または次へ切り替わった)時の共通処理: 履歴・Now Playing・次の準備
+    private func becameCurrent() {
         updateNowPlaying()
         if let item = current, let videoId = item.videoId {
             playedIds.append(videoId)
@@ -192,31 +224,94 @@ final class Player: ObservableObject {
                                      channelId: item.channelId, durationSec: item.durationSec)
             }
         }
+        prepareNext()
     }
 
-    private func observe(_ item: AVPlayerItem) {
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
-        endObserver = NotificationCenter.default.addObserver(
-            forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if self.hasNext {
-                    self.next()
-                } else {
-                    self.phase = .paused
-                    self.avPlayer.seek(to: .zero)
-                    self.updateNowPlaying()
-                    Task { await self.autoplayNext() }
-                }
-            }
+    private func handleEnd(of ended: AVPlayerItem?) {
+        guard let ended, ended === currentPlayerItem else { return }
+        if let next = preloaded {
+            // 次の1本は積んであるので、AVQueuePlayerが既に切り替えている
+            preloaded = nil
+            index = next.index
+            currentPlayerItem = next.item
+            elapsed = 0
+            duration = Double(current?.durationSec ?? 0)
+            if avPlayer.currentItem == nil { avPlayer.insert(next.item, after: nil) }
+            avPlayer.play()
+            phase = .playing
+            becameCurrent()
+            return
         }
-        failObserver = NotificationCenter.default.addObserver(
-            forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.phase = .failed("再生が途中で止まりました")
-            }
+        // 用意が間に合わなかった時(画面を開いている時はこちらでも続けられる)
+        if hasNext {
+            next()
+            return
         }
+        phase = .paused
+        updateNowPlaying()
+        Task { await autoplayAfterEnd() }
+    }
+
+    // MARK: - 次の1本の準備
+
+    /// 次に再生するもの(キューの次、無ければ自動再生の候補)を用意して AVQueuePlayer に積む
+    private func prepareNext() {
+        prepareTask?.cancel()
+        let baseIndex = index
+        guard let base = current else { return }
+        prepareTask = Task { [weak self] in
+            guard let self else { return }
+            var nextIndex = baseIndex + 1
+            if !self.queue.indices.contains(nextIndex) {
+                guard let pick = await self.autoplayCandidate(after: base) else { return }
+                guard self.index == baseIndex, !Task.isCancelled else { return }
+                self.queue.append(pick)
+                nextIndex = self.queue.count - 1
+            }
+            let item = self.queue[nextIndex]
+            guard let url = try? await self.resolve(item, showProgress: false),
+                  !Task.isCancelled, self.index == baseIndex, let current = self.currentPlayerItem
+            else { return }
+            let playerItem = AVPlayerItem(url: url)
+            self.avPlayer.insert(playerItem, after: current)
+            self.preloaded = (nextIndex, playerItem)
+        }
+    }
+
+    // MARK: - 自動再生
+
+    /// 自動再生の次の候補(設定がオフなら nil)。投稿者の他の動画・おすすめから、まだ見ていないものを選ぶ。
+    private func autoplayCandidate(after item: PlayItem) async -> PlayItem? {
+        let mode = AutoplayMode(rawValue: UserDefaults.standard.string(forKey: "autoplayMode") ?? "")
+            ?? .related
+        guard mode != .off, let videoId = item.videoId else { return nil }
+        var candidates: [SearchItem] = []
+        if mode == .channel, let channelId = item.channelId {
+            let site = videoId.split(separator: ":").first.map(String.init) ?? ""
+            candidates = (try? await api.channel("\(site):\(channelId)", page: 1).items) ?? []
+        }
+        if candidates.isEmpty {  // 投稿者が分からない時もおすすめで続ける
+            candidates = (try? await api.related(videoId)) ?? []
+        }
+        let played = Set(playedIds).union(queue.compactMap(\.videoId))
+        guard let pick = candidates.first(where: { !played.contains($0.id) && $0.isLive != true && !$0.isChannel })
+        else { return nil }
+        return PlayItem(title: pick.title, mode: item.mode, durationSec: pick.durationSec,
+                        source: .stream(id: pick.id), videoId: pick.id, channel: pick.channel,
+                        channelId: pick.channelId)
+    }
+
+    /// 先の準備が間に合わず最後まで再生してしまった時の自動再生
+    private func autoplayAfterEnd() async {
+        guard let item = current else { return }
+        autoplayMessage = "次の動画を探しています…"
+        defer { autoplayMessage = nil }
+        guard let pick = await autoplayCandidate(after: item),
+              current?.id == item.id, phase == .paused  // 待つ間に別の再生が始まっていたらやめる
+        else { return }
+        queue.append(pick)
+        index = queue.count - 1
+        load()
     }
 
     /// オーディオセッションを開始する。失敗しても再生自体は止めない。
@@ -239,38 +334,6 @@ final class Player: ObservableObject {
         } catch {
             print("[audio] default activate failed: \(error)")
         }
-    }
-
-    // MARK: - 自動再生
-
-    /// キューの最後まで再生したら、設定に応じて投稿者の他の動画・おすすめから次を選んで続ける。
-    private func autoplayNext() async {
-        let mode = AutoplayMode(rawValue: UserDefaults.standard.string(forKey: "autoplayMode") ?? "")
-            ?? .related
-        guard mode != .off, let item = current, let videoId = item.videoId else { return }
-        autoplayMessage = "次の動画を探しています…"
-        defer { autoplayMessage = nil }
-        var candidates: [SearchItem] = []
-        do {
-            if mode == .channel, let channelId = item.channelId {
-                let site = videoId.split(separator: ":").first.map(String.init) ?? ""
-                candidates = try await api.channel("\(site):\(channelId)", page: 1).items
-            }
-            if candidates.isEmpty {  // 投稿者が分からない時もおすすめで続ける
-                candidates = try await api.related(videoId)
-            }
-        } catch {
-            return
-        }
-        let played = Set(playedIds)
-        guard current?.id == item.id, phase == .paused,  // 待つ間に別の再生が始まっていたらやめる
-              let pick = candidates.first(where: { !played.contains($0.id) && $0.isLive != true && !$0.isChannel })
-        else { return }
-        queue.append(PlayItem(title: pick.title, mode: item.mode, durationSec: pick.durationSec,
-                              source: .stream(id: pick.id), videoId: pick.id, channel: pick.channel,
-                              channelId: pick.channelId))
-        index = queue.count - 1
-        load()
     }
 
     // MARK: - Now Playing
