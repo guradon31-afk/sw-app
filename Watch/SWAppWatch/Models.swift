@@ -66,6 +66,23 @@ struct FeedsResponse: Codable, Sendable {
     let feeds: [FeedInfo]
 }
 
+struct RelatedResponse: Codable, Sendable {
+    let items: [SearchItem]
+}
+
+/// 自動再生(キューの最後まで再生した後に続けるもの)
+enum AutoplayMode: String, CaseIterable, Sendable {
+    case off, channel, related
+
+    var label: String {
+        switch self {
+        case .off: return "オフ"
+        case .channel: return "投稿者の他の動画"
+        case .related: return "おすすめ"
+        }
+    }
+}
+
 struct ChannelResponse: Codable, Sendable {
     let id: String
     let site: String?

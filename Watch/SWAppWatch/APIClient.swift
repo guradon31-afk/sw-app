@@ -211,6 +211,11 @@ final class APIClient: Sendable {
         try check(data, http)
     }
 
+    func related(_ id: String) async throws -> [SearchItem] {
+        try await get(RelatedResponse.self, "/v1/related/\(encoded(id))",
+                      query: [URLQueryItem(name: "limit", value: "20")]).items
+    }
+
     func video(_ id: String) async throws -> VideoDetail {
         try await get(VideoDetail.self, "/v1/video/\(encoded(id))")
     }

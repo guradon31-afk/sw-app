@@ -29,6 +29,7 @@ enum Route: Hashable {
     case playlists
     case playlist(String)
     case downloads
+    case settings
 }
 
 @MainActor
@@ -64,6 +65,7 @@ struct HomeView: View {
                 NavigationLink(value: Route.library) { Label("ライブラリ", systemImage: "tray.full") }
                 NavigationLink(value: Route.playlists) { Label("プレイリスト", systemImage: "music.note.list") }
                 NavigationLink(value: Route.downloads) { Label("Watch内", systemImage: "applewatch") }
+                NavigationLink(value: Route.settings) { Label("設定", systemImage: "gearshape") }
                 if !feeds.isEmpty {
                     Section("アカウント") {
                         ForEach(feeds) { feed in
@@ -89,8 +91,25 @@ struct HomeView: View {
                 case .playlists: PlaylistsView()
                 case .playlist(let pid): PlaylistDetailView(pid: pid)
                 case .downloads: DownloadsView()
+                case .settings: SettingsView()
                 }
             }
         }
+    }
+}
+
+
+struct SettingsView: View {
+    @AppStorage("autoplayMode") private var autoplay = AutoplayMode.related.rawValue
+
+    var body: some View {
+        List {
+            Picker("自動再生", selection: $autoplay) {
+                ForEach(AutoplayMode.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+            }
+            Text("最後まで再生したら、選んだものから次の動画を自動で再生します。")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+        .navigationTitle("設定")
     }
 }

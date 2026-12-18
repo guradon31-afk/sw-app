@@ -48,6 +48,9 @@ final class Player: ObservableObject {
     private var endObserver: NSObjectProtocol?
     private var failObserver: NSObjectProtocol?
     private var timeObserver: Any?
+    /// このセッションで再生した動画(自動再生で同じ動画に戻らないように)
+    private var playedIds: [String] = []
+    @Published private(set) var autoplayMessage: String?
 
     var current: PlayItem? { queue.indices.contains(index) ? queue[index] : nil }
     var hasNext: Bool { index + 1 < queue.count }
@@ -181,6 +184,8 @@ final class Player: ObservableObject {
         phase = .playing
         updateNowPlaying()
         if let item = current, let videoId = item.videoId {
+            playedIds.append(videoId)
+            if playedIds.count > 200 { playedIds.removeFirst(playedIds.count - 200) }
             let api = self.api
             Task {
                 await api.addHistory(id: videoId, mode: item.mode, title: item.title, channel: item.channel,
@@ -202,6 +207,7 @@ final class Player: ObservableObject {
                     self.phase = .paused
                     self.avPlayer.seek(to: .zero)
                     self.updateNowPlaying()
+                    Task { await self.autoplayNext() }
                 }
             }
         }
@@ -233,6 +239,38 @@ final class Player: ObservableObject {
         } catch {
             print("[audio] default activate failed: \(error)")
         }
+    }
+
+    // MARK: - 自動再生
+
+    /// キューの最後まで再生したら、設定に応じて投稿者の他の動画・おすすめから次を選んで続ける。
+    private func autoplayNext() async {
+        let mode = AutoplayMode(rawValue: UserDefaults.standard.string(forKey: "autoplayMode") ?? "")
+            ?? .related
+        guard mode != .off, let item = current, let videoId = item.videoId else { return }
+        autoplayMessage = "次の動画を探しています…"
+        defer { autoplayMessage = nil }
+        var candidates: [SearchItem] = []
+        do {
+            if mode == .channel, let channelId = item.channelId {
+                let site = videoId.split(separator: ":").first.map(String.init) ?? ""
+                candidates = try await api.channel("\(site):\(channelId)", page: 1).items
+            }
+            if candidates.isEmpty {  // 投稿者が分からない時もおすすめで続ける
+                candidates = try await api.related(videoId)
+            }
+        } catch {
+            return
+        }
+        let played = Set(playedIds)
+        guard current?.id == item.id, phase == .paused,  // 待つ間に別の再生が始まっていたらやめる
+              let pick = candidates.first(where: { !played.contains($0.id) && $0.isLive != true && !$0.isChannel })
+        else { return }
+        queue.append(PlayItem(title: pick.title, mode: item.mode, durationSec: pick.durationSec,
+                              source: .stream(id: pick.id), videoId: pick.id, channel: pick.channel,
+                              channelId: pick.channelId))
+        index = queue.count - 1
+        load()
     }
 
     // MARK: - Now Playing

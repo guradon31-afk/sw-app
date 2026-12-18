@@ -204,6 +204,11 @@ struct NowPlayingView: View {
             }
         case .loading:
             ProgressView()
+        case .paused where player.autoplayMessage != nil:
+            VStack {
+                ProgressView()
+                Text(player.autoplayMessage ?? "").font(.caption2).foregroundStyle(.secondary)
+            }
         case .failed(let message):
             Text(message).font(.footnote).multilineTextAlignment(.center)
         default:
