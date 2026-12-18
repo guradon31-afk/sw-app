@@ -70,6 +70,27 @@ struct RelatedResponse: Codable, Sendable {
     let items: [SearchItem]
 }
 
+/// ループ再生
+enum RepeatMode: String, CaseIterable, Sendable {
+    case off, one, all
+
+    var icon: String {
+        switch self {
+        case .off: return "repeat"
+        case .one: return "repeat.1"
+        case .all: return "repeat"
+        }
+    }
+
+    var next: RepeatMode {
+        switch self {
+        case .off: return .one
+        case .one: return .all
+        case .all: return .off
+        }
+    }
+}
+
 /// 自動再生(キューの最後まで再生した後に続けるもの)
 enum AutoplayMode: String, CaseIterable, Sendable {
     case off, channel, related

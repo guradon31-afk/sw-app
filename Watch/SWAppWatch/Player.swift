@@ -45,6 +45,14 @@ final class Player: ObservableObject {
     @Published private(set) var elapsed: Double = 0
     @Published private(set) var duration: Double = 0
     @Published private(set) var autoplayMessage: String?
+    /// ループ再生(1本 / 全部)。前回の設定を覚えておく。
+    @Published var repeatMode = RepeatMode(rawValue: UserDefaults.standard.string(forKey: "repeatMode") ?? "")
+        ?? .off {
+        didSet {
+            UserDefaults.standard.set(repeatMode.rawValue, forKey: "repeatMode")
+            if oldValue != repeatMode { prepareNext() }  // 積んである次の1本を選び直す
+        }
+    }
 
     let avPlayer = AVQueuePlayer()
     private let api = APIClient.shared
@@ -252,8 +260,17 @@ final class Player: ObservableObject {
             return
         }
         // 用意が間に合わなかった時(画面を開いている時はこちらでも続けられる)
+        if repeatMode == .one {
+            load()
+            return
+        }
         if hasNext {
             next()
+            return
+        }
+        if repeatMode == .all, !queue.isEmpty {
+            index = 0
+            load()
             return
         }
         phase = .paused
@@ -263,14 +280,22 @@ final class Player: ObservableObject {
 
     // MARK: - 次の1本の準備
 
-    /// 次に再生するもの(キューの次、無ければ自動再生の候補)を用意して AVQueuePlayer に積む
+    /// 次に再生するもの(ループなら同じ1本・キューの次・最初に戻る・自動再生の候補)を用意して積む
     private func prepareNext() {
         prepareTask?.cancel()
+        if let old = preloaded {  // 設定が変わった時に積み直せるよう、前の分は外す
+            avPlayer.remove(old.item)
+            preloaded = nil
+        }
         let baseIndex = index
-        guard let base = current else { return }
+        guard let base = current, currentPlayerItem != nil else { return }
+        let repeatMode = self.repeatMode
         prepareTask = Task { [weak self] in
             guard let self else { return }
-            var nextIndex = baseIndex + 1
+            var nextIndex = repeatMode == .one ? baseIndex : baseIndex + 1
+            if !self.queue.indices.contains(nextIndex), repeatMode == .all {
+                nextIndex = 0
+            }
             if !self.queue.indices.contains(nextIndex) {
                 guard let pick = await self.autoplayCandidate(after: base) else { return }
                 guard self.index == baseIndex, !Task.isCancelled else { return }
