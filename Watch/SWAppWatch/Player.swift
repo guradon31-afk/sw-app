@@ -19,6 +19,12 @@ struct PlayItem: Identifiable, Hashable, Sendable {
     var videoId: String? = nil
     var channel: String? = nil
     var channelId: String? = nil
+
+    /// 形式(動画/音声)だけ変えた複製
+    func with(mode: Mode) -> PlayItem {
+        PlayItem(title: title, mode: mode, durationSec: durationSec, source: source, videoId: videoId,
+                 channel: channel, channelId: channelId)
+    }
 }
 
 /// 再生の管理。キュー(プレイリスト)を順に再生する。
@@ -69,6 +75,8 @@ final class Player: ObservableObject {
     private var longFormActive = false
     /// アプリを閉じている間は、動画も音声だけで流す
     private var inBackground = false
+    /// 画面が非アクティブ(手首を下ろした等)かどうか。アプリ側から知らせる。
+    var sceneInactive = false
 
     /// 実際に取得する形式。アプリを閉じている間は動画も音声にする。
     private func effectiveMode(_ item: PlayItem) -> Mode {
@@ -96,6 +104,23 @@ final class Player: ObservableObject {
             forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
             let ended = note.object as? AVPlayerItem
             MainActor.assumeIsolated { self?.handleEnd(of: ended) }
+        })
+        // watchOSに勝手に止められた時(画面オフ・アプリを閉じた・割り込み)に再開する
+        notificationObservers.append(center.addObserver(
+            forName: AVPlayer.rateDidChangeNotification, object: avPlayer, queue: .main) { [weak self] note in
+            let reason = note.userInfo?[AVPlayer.rateDidChangeReasonKey] as? AVPlayer.RateDidChangeReason
+            MainActor.assumeIsolated { self?.handleRateChange(reason: reason) }
+        })
+        notificationObservers.append(center.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+                .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            let options = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
+                .map(AVAudioSession.InterruptionOptions.init(rawValue:)) ?? []
+            MainActor.assumeIsolated {
+                guard let self, type == .ended, self.phase == .playing else { return }
+                if options.contains(.shouldResume) || self.longFormActive { self.avPlayer.play() }
+            }
         })
         notificationObservers.append(center.addObserver(
             forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
@@ -375,6 +400,37 @@ final class Player: ObservableObject {
             try session.setActive(true)
         } catch {
             print("[audio] default activate failed: \(error)")
+        }
+    }
+
+    // MARK: - 予期しない一時停止
+
+    /// こちらは再生中のつもりなのに、アプリが閉じられた等で止められた時に再開する
+    private func handleRateChange(reason: AVPlayer.RateDidChangeReason?) {
+        guard avPlayer.rate == 0, phase == .playing, currentPlayerItem != nil else { return }
+        switch reason {
+        case .appBackgrounded:
+            // 動画は音声だけに切り替えて続ける(イヤホン時のみ)。音声はそのまま再開する
+            if current?.mode == .video, longFormActive {
+                enterBackground()
+            } else if longFormActive {
+                avPlayer.play()
+            }
+        case .audioSessionInterrupted:
+            break  // 割り込みが終わった時に interruptionNotification 側で再開する
+        default:
+            break  // 自分で止めた(togglePlayPause)時など
+        }
+    }
+
+    /// 動画と音声のみを切り替える(同じ位置から続ける)
+    func setMode(_ mode: Mode) {
+        guard let item = current, item.mode != mode else { return }
+        queue[index] = item.with(mode: mode)
+        if phase == .playing || phase == .paused {
+            switchCurrentMode()
+        } else {
+            load()
         }
     }
 

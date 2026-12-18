@@ -86,3 +86,28 @@ struct LoadState<Content: View>: View {
 func joined(_ parts: String?...) -> String {
     parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
 }
+
+
+/// 押すとすぐ動画で再生を始める行(Watchに保存済みならそれを使う)
+struct PlayVideoRow: View {
+    let item: SearchItem
+    var subtitle: String = ""
+
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var downloads: Downloads
+    @EnvironmentObject private var router: Router
+
+    var body: some View {
+        Button(action: start) {
+            ItemRow(title: item.title, subtitle: subtitle, thumbnail: item.thumbnailUrl)
+        }
+    }
+
+    private func start() {
+        let source: PlayItem.Source = downloads.item(item.id, .video).map { .local(downloads.fileURL($0)) }
+            ?? .stream(id: item.id)
+        player.play([PlayItem(title: item.title, mode: .video, durationSec: item.durationSec, source: source,
+                              videoId: item.id, channel: item.channel, channelId: item.channelId)])
+        router.go(.nowPlaying)
+    }
+}

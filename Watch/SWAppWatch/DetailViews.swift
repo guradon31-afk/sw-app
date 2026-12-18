@@ -70,7 +70,8 @@ struct VideoDetailView: View {
 
     private func modes(_ detail: VideoDetail) -> [Mode] {
         let available = detail.modes.compactMap(Mode.init(rawValue:))
-        return Mode.allCases.filter { available.isEmpty || available.contains($0) }
+        // 動画を先(既定)にする
+        return [Mode.video, Mode.audio].filter { available.isEmpty || available.contains($0) }
     }
 
     @ViewBuilder
@@ -123,20 +124,30 @@ struct NowPlayingView: View {
         player.current?.mode == .video && (player.phase == .playing || player.phase == .paused)
     }
 
+    @State private var page = 0
+
     var body: some View {
-        Group {
-            if let item = player.current {
-                if showsVideo {
-                    videoScreen(item)
-                } else {
-                    audioScreen(item)
-                }
-            } else {
-                Text("再生していません").foregroundStyle(.secondary)
-            }
+        // 上にスワイプ(またはデジタルクラウン)でメニューのページ
+        TabView(selection: $page) {
+            playerPage.tag(0)
+            NowPlayingMenu().tag(1)
         }
+        .tabViewStyle(.verticalPage)
         .navigationTitle(player.queue.count > 1 ? "\(player.index + 1)/\(player.queue.count)" : "")
-        .toolbar(showsVideo && !showControls ? .hidden : .automatic, for: .navigationBar)
+        .toolbar(page == 0 && showsVideo && !showControls ? .hidden : .automatic, for: .navigationBar)
+    }
+
+    @ViewBuilder
+    private var playerPage: some View {
+        if let item = player.current {
+            if showsVideo {
+                videoScreen(item)
+            } else {
+                audioScreen(item)
+            }
+        } else {
+            Text("再生していません").foregroundStyle(.secondary)
+        }
     }
 
     private func videoScreen(_ item: PlayItem) -> some View {
@@ -227,12 +238,85 @@ struct NowPlayingView: View {
             Button { player.skip(30); scheduleHide() } label: { Image(systemName: "goforward.30") }
             Button { player.next(); scheduleHide() } label: { Image(systemName: "forward.fill") }
                 .disabled(!player.hasNext)
-            Button { player.repeatMode = player.repeatMode.next; scheduleHide() } label: {
-                Image(systemName: player.repeatMode.icon)
-                    .foregroundStyle(player.repeatMode == .off ? Color.secondary : Color.accentColor)
-            }
+
         }
         .buttonStyle(.plain)
         .font(.footnote)
+    }
+}
+
+
+/// 再生画面の2ページ目: 動画/音声の切り替え・保存・プレイリスト・チャンネル・ループ
+struct NowPlayingMenu: View {
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var downloads: Downloads
+    @State private var showPlaylistPicker = false
+
+    var body: some View {
+        if let item = player.current {
+            List {
+                Text(item.title).font(.footnote).lineLimit(2)
+                if item.mode == .video {
+                    Button { player.setMode(.audio) } label: { Label("音声のみにする", systemImage: "headphones") }
+                } else {
+                    Button { player.setMode(.video) } label: { Label("動画にする", systemImage: "play.rectangle") }
+                }
+                if let videoId = item.videoId {
+                    downloadRow(item, videoId: videoId)
+                    Button { showPlaylistPicker = true } label: {
+                        Label("プレイリストに追加", systemImage: "text.badge.plus")
+                    }
+                }
+                Button { player.repeatMode = player.repeatMode.next } label: {
+                    Label(repeatLabel, systemImage: player.repeatMode.icon)
+                }
+                if let channelId = item.channelId, let videoId = item.videoId,
+                   let site = videoId.split(separator: ":").first {
+                    NavigationLink(value: Route.channel(id: "\(site):\(channelId)", name: item.channel)) {
+                        Label(item.channel ?? "チャンネル", systemImage: "person.crop.circle")
+                    }
+                }
+                if let videoId = item.videoId {
+                    NavigationLink(value: Route.video(videoId)) {
+                        Label("動画の詳細", systemImage: "info.circle")
+                    }
+                }
+            }
+            .sheet(isPresented: $showPlaylistPicker) {
+                if let videoId = item.videoId {
+                    PlaylistPicker(videoId: videoId, modes: [item.mode, item.mode == .video ? .audio : .video])
+                }
+            }
+        } else {
+            Text("再生していません").foregroundStyle(.secondary)
+        }
+    }
+
+    private var repeatLabel: String {
+        switch player.repeatMode {
+        case .off: return "ループ: オフ"
+        case .one: return "ループ: 1本"
+        case .all: return "ループ: 全部"
+        }
+    }
+
+    @ViewBuilder
+    private func downloadRow(_ item: PlayItem, videoId: String) -> some View {
+        let label = item.mode == .video ? "動画" : "音声"
+        if downloads.item(videoId, item.mode) != nil {
+            Label("Watchに保存済み(\(label))", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+        } else if let progress = downloads.active[Downloads.key(videoId, item.mode)] {
+            VStack(alignment: .leading) {
+                Text("Watchに保存中(\(label))").font(.footnote)
+                ProgressView(value: progress)
+            }
+        } else {
+            Button {
+                downloads.download(videoId: videoId, mode: item.mode, title: item.title,
+                                   durationSec: item.durationSec)
+            } label: {
+                Label("Watchにダウンロード(\(label))", systemImage: "arrow.down.circle")
+            }
+        }
     }
 }

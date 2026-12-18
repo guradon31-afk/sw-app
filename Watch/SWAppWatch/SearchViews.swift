@@ -59,13 +59,10 @@ struct SearchResultsView: View {
                   retry: { Task { await loadMore() } }) {
             List {
                 ForEach(items) { item in
-                    NavigationLink(value: Route.video(item.id)) {
-                        ItemRow(title: item.title,
-                                subtitle: joined(item.isLive == true ? "🔴LIVE" : nil,
-                                                 site == "all" ? router.siteNames[item.site] : nil,
-                                                 formatDuration(item.durationSec), item.channel),
-                                thumbnail: item.thumbnailUrl)
-                    }
+                    PlayVideoRow(item: item,
+                                 subtitle: joined(item.isLive == true ? "🔴LIVE" : nil,
+                                                  site == "all" ? router.siteNames[item.site] : nil,
+                                                  formatDuration(item.durationSec), item.channel))
                 }
                 if nextPage != nil {
                     Button(loading ? "読み込み中…" : "もっと見る") { Task { await loadMore() } }
@@ -129,13 +126,10 @@ struct ChannelView: View {
                             ItemRow(title: item.title, icon: "person.crop.circle")
                         }
                     } else {
-                        NavigationLink(value: Route.video(item.id)) {
-                            ItemRow(title: item.title,
-                                    subtitle: joined(item.isLive == true ? "🔴LIVE" : nil,
-                                                     formatDuration(item.durationSec),
-                                                     isFeed ? item.channel : formatDate(item.publishedAt)),
-                                    thumbnail: item.thumbnailUrl)
-                        }
+                        PlayVideoRow(item: item,
+                                     subtitle: joined(item.isLive == true ? "🔴LIVE" : nil,
+                                                      formatDuration(item.durationSec),
+                                                      isFeed ? item.channel : formatDate(item.publishedAt)))
                     }
                 }
                 if nextPage != nil {

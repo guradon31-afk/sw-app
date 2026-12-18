@@ -15,10 +15,21 @@ struct SWAppWatchApp: App {
                 .environmentObject(router)
         }
         .onChange(of: scenePhase) { _, phase in
+            player.sceneInactive = phase == .inactive
             switch phase {
-            case .background: player.enterBackground()
-            case .active: player.enterForeground()
-            default: break
+            case .background:
+                player.enterBackground()
+            case .active:
+                player.enterForeground()
+            case .inactive:
+                // 手首を下ろした(画面オフ)状態が続いたら、音声だけに切り替えて止まらないようにする。
+                // 通知などで一瞬だけ inactive になった時は切り替えない。
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    if player.sceneInactive { player.enterBackground() }
+                }
+            @unknown default:
+                break
             }
         }
     }
@@ -73,12 +84,9 @@ struct HomeView: View {
                 if !recommended.isEmpty {
                     Section("おすすめ") {
                         ForEach(recommended.prefix(8)) { item in
-                            NavigationLink(value: Route.video(item.id)) {
-                                ItemRow(title: item.title,
-                                        subtitle: joined(item.isLive == true ? "🔴LIVE" : nil,
-                                                         formatDuration(item.durationSec), item.channel),
-                                        thumbnail: item.thumbnailUrl)
-                            }
+                            PlayVideoRow(item: item,
+                                         subtitle: joined(item.isLive == true ? "🔴LIVE" : nil,
+                                                          formatDuration(item.durationSec), item.channel))
                         }
                         NavigationLink(value: Route.feed(id: "local:recommended", name: "おすすめ")) {
                             Text("もっと見る").font(.footnote)
