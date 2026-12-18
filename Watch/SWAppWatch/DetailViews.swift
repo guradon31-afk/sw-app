@@ -19,10 +19,20 @@ struct VideoDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Thumbnail(path: detail.thumbnailUrl, height: 80)
                         Text(detail.title).font(.headline)
-                        Text(joined(detail.channel, formatDuration(detail.durationSec)))
+                        Text(formatDuration(detail.durationSec))
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     .listRowBackground(Color.clear)
+
+                    if let channel = detail.channel {
+                        if let channelId = detail.channelId {
+                            NavigationLink(value: Route.channel(id: "\(detail.site):\(channelId)", name: channel)) {
+                                Label(channel, systemImage: "person.crop.circle")
+                            }
+                        } else {
+                            Label(channel, systemImage: "person.crop.circle").foregroundStyle(.secondary)
+                        }
+                    }
 
                     Section("再生") {
                         ForEach(modes(detail)) { mode in
@@ -99,30 +109,85 @@ struct VideoDetailView: View {
     }
 }
 
-/// 再生中の画面。動画は映像を、音声は操作ボタンを大きく出す。
+/// 再生中の画面。動画は画面いっぱいに映し、操作ボタンはタップで出し入れする。
+/// 音声は操作ボタンを大きく出す。
 struct NowPlayingView: View {
     @EnvironmentObject private var player: Player
+    @State private var showControls = true
+    @State private var hideTask: Task<Void, Never>?
+
+    private var showsVideo: Bool {
+        player.current?.mode == .video && (player.phase == .playing || player.phase == .paused)
+    }
 
     var body: some View {
-        VStack(spacing: 6) {
+        Group {
             if let item = player.current {
-                if item.mode == .video, player.phase == .playing || player.phase == .paused {
-                    VideoPlayer(player: player.avPlayer)
-                        .frame(maxHeight: .infinity)
+                if showsVideo {
+                    videoScreen(item)
                 } else {
-                    status
-                        .frame(maxHeight: .infinity)
+                    audioScreen(item)
                 }
-                Text(item.title).font(.caption2).lineLimit(1)
-                if player.duration > 0 {
-                    ProgressView(value: min(player.elapsed, player.duration), total: player.duration)
-                }
-                controls
             } else {
                 Text("再生していません").foregroundStyle(.secondary)
             }
         }
         .navigationTitle(player.queue.count > 1 ? "\(player.index + 1)/\(player.queue.count)" : "")
+        .toolbar(showsVideo && !showControls ? .hidden : .automatic, for: .navigationBar)
+    }
+
+    private func videoScreen(_ item: PlayItem) -> some View {
+        ZStack(alignment: .bottom) {
+            Color.black.ignoresSafeArea()
+            VideoPlayer(player: player.avPlayer)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            if showControls {
+                VStack(spacing: 4) {
+                    Text(item.title).font(.caption2).lineLimit(1)
+                    progress
+                    controls
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
+                .transition(.opacity)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { toggleControls() }
+        .onAppear { scheduleHide() }
+    }
+
+    private func audioScreen(_ item: PlayItem) -> some View {
+        VStack(spacing: 6) {
+            status.frame(maxHeight: .infinity)
+            Text(item.title).font(.caption2).lineLimit(1)
+            progress
+            controls
+        }
+    }
+
+    @ViewBuilder
+    private var progress: some View {
+        if player.duration > 0 {
+            ProgressView(value: min(player.elapsed, player.duration), total: player.duration)
+        }
+    }
+
+    private func toggleControls() {
+        withAnimation { showControls.toggle() }
+        if showControls { scheduleHide() }
+    }
+
+    /// 操作しなければ3秒で操作ボタンを隠し、映像を広く見せる
+    private func scheduleHide() {
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, player.phase == .playing else { return }
+            withAnimation { showControls = false }
+        }
     }
 
     @ViewBuilder
@@ -146,13 +211,13 @@ struct NowPlayingView: View {
 
     private var controls: some View {
         HStack {
-            Button { player.previous() } label: { Image(systemName: "backward.fill") }
-            Button { player.skip(-15) } label: { Image(systemName: "gobackward.15") }
-            Button { player.togglePlayPause() } label: {
+            Button { player.previous(); scheduleHide() } label: { Image(systemName: "backward.fill") }
+            Button { player.skip(-15); scheduleHide() } label: { Image(systemName: "gobackward.15") }
+            Button { player.togglePlayPause(); scheduleHide() } label: {
                 Image(systemName: player.phase == .playing ? "pause.fill" : "play.fill")
             }
-            Button { player.skip(30) } label: { Image(systemName: "goforward.30") }
-            Button { player.next() } label: { Image(systemName: "forward.fill") }
+            Button { player.skip(30); scheduleHide() } label: { Image(systemName: "goforward.30") }
+            Button { player.next(); scheduleHide() } label: { Image(systemName: "forward.fill") }
                 .disabled(!player.hasNext)
         }
         .buttonStyle(.plain)

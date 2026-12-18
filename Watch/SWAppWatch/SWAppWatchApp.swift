@@ -22,6 +22,7 @@ enum Route: Hashable {
     case search
     case results(query: String, site: String)
     case video(String)
+    case channel(id: String, name: String?)
     case nowPlaying
     case library
     case playlists
@@ -67,6 +68,7 @@ struct HomeView: View {
                 case .search: SearchView()
                 case .results(let query, let site): SearchResultsView(query: query, site: site)
                 case .video(let id): VideoDetailView(videoId: id)
+                case .channel(let id, let name): ChannelView(channelId: id, initialName: name)
                 case .nowPlaying: NowPlayingView()
                 case .library: LibraryView()
                 case .playlists: PlaylistsView()

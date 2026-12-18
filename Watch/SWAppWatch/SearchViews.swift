@@ -91,3 +91,59 @@ struct SearchResultsView: View {
         loading = false
     }
 }
+
+
+/// 投稿者(チャンネル)の動画一覧。新しい順。
+struct ChannelView: View {
+    let channelId: String
+    let initialName: String?
+
+    @State private var name: String?
+    @State private var items: [SearchItem] = []
+    @State private var nextPage: Int? = 1
+    @State private var loading = false
+    @State private var error: String?
+
+    var body: some View {
+        LoadState(loading: loading, error: error, isEmpty: items.isEmpty, emptyText: "動画がありません",
+                  retry: { Task { await loadMore() } }) {
+            List {
+                ForEach(items) { item in
+                    NavigationLink(value: Route.video(item.id)) {
+                        ItemRow(title: item.title,
+                                subtitle: joined(formatDuration(item.durationSec), formatDate(item.publishedAt)),
+                                thumbnail: item.thumbnailUrl)
+                    }
+                }
+                if nextPage != nil {
+                    Button(loading ? "読み込み中…" : "もっと見る") { Task { await loadMore() } }
+                        .disabled(loading)
+                }
+            }
+        }
+        .navigationTitle(name ?? initialName ?? "チャンネル")
+        .task { if items.isEmpty { await loadMore() } }
+    }
+
+    private func loadMore() async {
+        guard let page = nextPage, !loading else { return }
+        loading = true
+        error = nil
+        do {
+            let result = try await APIClient.shared.channel(channelId, page: page)
+            if let n = result.name { name = n }
+            let known = Set(items.map(\.id))
+            items += result.items.filter { !known.contains($0.id) }
+            nextPage = result.nextPage
+        } catch {
+            self.error = error.localizedDescription
+        }
+        loading = false
+    }
+}
+
+/// "2026-01-02T00:00:00Z" → "2026/01/02"
+func formatDate(_ iso: String?) -> String {
+    guard let iso, iso.count >= 10 else { return "" }
+    return iso.prefix(10).replacingOccurrences(of: "-", with: "/")
+}

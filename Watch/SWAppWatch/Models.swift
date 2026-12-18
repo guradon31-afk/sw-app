@@ -19,6 +19,7 @@ struct SearchItem: Codable, Hashable, Identifiable, Sendable {
     let durationSec: Int?
     let thumbnailUrl: String
     let publishedAt: String?
+    let channelId: String?
 }
 
 struct SearchResponse: Codable, Sendable {
@@ -31,10 +32,19 @@ struct VideoDetail: Codable, Hashable, Sendable {
     let site: String
     let title: String
     let channel: String?
+    let channelId: String?
     let durationSec: Int?
     let description: String
     let thumbnailUrl: String
     let modes: [String]
+}
+
+struct ChannelResponse: Codable, Sendable {
+    let id: String
+    let site: String
+    let name: String?
+    let items: [SearchItem]
+    let nextPage: Int?
 }
 
 enum Mode: String, Codable, CaseIterable, Sendable {

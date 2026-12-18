@@ -169,6 +169,12 @@ final class APIClient: Sendable {
         ])
     }
 
+    /// 投稿者の動画一覧。id は "<サイト>:<チャンネルID>"
+    func channel(_ id: String, page: Int) async throws -> ChannelResponse {
+        try await get(ChannelResponse.self, "/v1/channel/\(encoded(id))",
+                      query: [URLQueryItem(name: "page", value: String(page))])
+    }
+
     func video(_ id: String) async throws -> VideoDetail {
         try await get(VideoDetail.self, "/v1/video/\(encoded(id))")
     }
