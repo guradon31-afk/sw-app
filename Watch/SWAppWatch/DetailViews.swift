@@ -19,8 +19,8 @@ struct VideoDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Thumbnail(path: detail.thumbnailUrl, height: 80)
                         Text(detail.title).font(.headline)
-                        Text(formatDuration(detail.durationSec))
-                            .font(.caption2).foregroundStyle(.secondary)
+                        Text(detail.isLive == true ? "🔴 ライブ配信中" : formatDuration(detail.durationSec))
+                            .font(.caption2).foregroundStyle(detail.isLive == true ? .red : .secondary)
                     }
                     .listRowBackground(Color.clear)
 
@@ -41,8 +41,10 @@ struct VideoDetailView: View {
                             }
                         }
                     }
-                    Section("Watchに保存") {
-                        ForEach(modes(detail)) { mode in downloadRow(detail, mode) }
+                    if detail.isLive != true {  // ライブは保存できない
+                        Section("Watchに保存") {
+                            ForEach(modes(detail)) { mode in downloadRow(detail, mode) }
+                        }
                     }
                     Button { showPlaylistPicker = true } label: {
                         Label("プレイリストに追加", systemImage: "text.badge.plus")

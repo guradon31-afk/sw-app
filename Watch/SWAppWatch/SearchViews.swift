@@ -61,7 +61,8 @@ struct SearchResultsView: View {
                 ForEach(items) { item in
                     NavigationLink(value: Route.video(item.id)) {
                         ItemRow(title: item.title,
-                                subtitle: joined(site == "all" ? router.siteNames[item.site] : nil,
+                                subtitle: joined(item.isLive == true ? "🔴LIVE" : nil,
+                                                 site == "all" ? router.siteNames[item.site] : nil,
                                                  formatDuration(item.durationSec), item.channel),
                                 thumbnail: item.thumbnailUrl)
                     }
@@ -122,7 +123,8 @@ struct ChannelView: View {
                     } else {
                         NavigationLink(value: Route.video(item.id)) {
                             ItemRow(title: item.title,
-                                    subtitle: joined(formatDuration(item.durationSec),
+                                    subtitle: joined(item.isLive == true ? "🔴LIVE" : nil,
+                                                     formatDuration(item.durationSec),
                                                      isFeed ? item.channel : formatDate(item.publishedAt)),
                                     thumbnail: item.thumbnailUrl)
                         }

@@ -22,6 +22,7 @@ struct SearchItem: Codable, Hashable, Identifiable, Sendable {
     let channelId: String?
     /// アカウントの一覧でだけ付く: "video" か "channel"
     let kind: String?
+    let isLive: Bool?
 
     var isChannel: Bool { kind == "channel" }
 }
@@ -37,6 +38,7 @@ struct VideoDetail: Codable, Hashable, Sendable {
     let title: String
     let channel: String?
     let channelId: String?
+    let isLive: Bool?
     let durationSec: Int?
     let description: String
     let thumbnailUrl: String
