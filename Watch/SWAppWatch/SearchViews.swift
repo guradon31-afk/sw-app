@@ -105,6 +105,8 @@ struct ChannelView: View {
     @State private var nextPage: Int? = 1
     @State private var loading = false
     @State private var error: String?
+    @State private var tab = "videos"
+    @State private var tabs: [String] = []
     /// nil: 未確認 / "local": このアプリで登録済み / "account": アカウント側で登録済み / "": 未登録
     @State private var subscription: String?
 
@@ -114,6 +116,12 @@ struct ChannelView: View {
             List {
                 if !isFeed, let subscription {
                     subscribeButton(subscription)
+                }
+                if tabs.count > 1 {
+                    Picker("表示", selection: $tab) {
+                        Text("動画").tag("videos")
+                        Text("ライブ").tag("streams")
+                    }
                 }
                 ForEach(items) { item in
                     if item.isChannel {
@@ -140,6 +148,12 @@ struct ChannelView: View {
         .task {
             if items.isEmpty { await loadMore() }
             if !isFeed, subscription == nil { await loadSubscription() }
+        }
+        .onChange(of: tab) {
+            // タブを切り替えたら最初から読み直す
+            items = []
+            nextPage = 1
+            Task { await loadMore() }
         }
     }
 
@@ -183,9 +197,12 @@ struct ChannelView: View {
         loading = true
         error = nil
         do {
+            let requested = tab
             let result = isFeed ? try await APIClient.shared.feed(channelId, page: page)
-                                : try await APIClient.shared.channel(channelId, page: page)
+                                : try await APIClient.shared.channel(channelId, page: page, tab: tab)
+            guard requested == tab else { loading = false; return }  // 読み込み中に切り替えられた
             if let n = result.name { name = n }
+            if let t = result.tabs { tabs = t }
             let known = Set(items.map(\.id))
             items += result.items.filter { !known.contains($0.id) }
             nextPage = result.nextPage

@@ -170,9 +170,11 @@ final class APIClient: Sendable {
     }
 
     /// 投稿者の動画一覧。id は "<サイト>:<チャンネルID>"
-    func channel(_ id: String, page: Int) async throws -> ChannelResponse {
+    /// tab: "videos"(動画) / "streams"(ライブ配信)
+    func channel(_ id: String, page: Int, tab: String = "videos") async throws -> ChannelResponse {
         try await get(ChannelResponse.self, "/v1/channel/\(encoded(id))",
-                      query: [URLQueryItem(name: "page", value: String(page))])
+                      query: [URLQueryItem(name: "page", value: String(page)),
+                              URLQueryItem(name: "tab", value: tab)])
     }
 
     /// アカウントの一覧(サーバーにCookieが置かれている時だけ返る)

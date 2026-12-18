@@ -70,6 +70,7 @@ struct ChannelResponse: Codable, Sendable {
     let id: String
     let site: String?
     let name: String?
+    let tabs: [String]?
     let items: [SearchItem]
     let nextPage: Int?
 }
