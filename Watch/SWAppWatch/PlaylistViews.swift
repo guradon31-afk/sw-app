@@ -139,6 +139,7 @@ struct PlaylistPicker: View {
     @State private var playlists: [PlaylistSummary] = []
     @State private var mode: Mode = .audio
     @State private var message: String?
+    @State private var newName = ""
 
     var body: some View {
         List {
@@ -149,11 +150,10 @@ struct PlaylistPicker: View {
             }
             if let message { Text(message).font(.caption2) }
             ForEach(playlists) { p in
-                Button(p.name) { Task { await add(to: p) } }
+                Button(p.name) { Task { await add(to: p.pid) } }
             }
-            if playlists.isEmpty {
-                Text("先にプレイリストを作ってください").font(.footnote).foregroundStyle(.secondary)
-            }
+            TextField("新しいプレイリストに追加", text: $newName)
+                .onSubmit { Task { await createAndAdd() } }
         }
         .task {
             mode = modes.first ?? .audio
@@ -161,10 +161,21 @@ struct PlaylistPicker: View {
         }
     }
 
-    private func add(to p: PlaylistSummary) async {
+    private func add(to pid: String) async {
         do {
-            _ = try await APIClient.shared.addToPlaylist(p.pid, id: videoId, mode: mode)
+            _ = try await APIClient.shared.addToPlaylist(pid, id: videoId, mode: mode)
             dismiss()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func createAndAdd() async {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        do {
+            let created = try await APIClient.shared.createPlaylist(name)
+            await add(to: created.pid)
         } catch {
             message = error.localizedDescription
         }
