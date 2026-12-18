@@ -52,6 +52,7 @@ struct HomeView: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var router: Router
     @State private var feeds: [FeedInfo] = []
+    @State private var recommended: [SearchItem] = []
 
     var body: some View {
         NavigationStack(path: $router.path) {
@@ -61,6 +62,21 @@ struct HomeView: View {
                         ItemRow(title: item.title, subtitle: "再生中", icon: "waveform")
                     }
                 }
+                if !recommended.isEmpty {
+                    Section("おすすめ") {
+                        ForEach(recommended.prefix(8)) { item in
+                            NavigationLink(value: Route.video(item.id)) {
+                                ItemRow(title: item.title,
+                                        subtitle: joined(item.isLive == true ? "🔴LIVE" : nil,
+                                                         formatDuration(item.durationSec), item.channel),
+                                        thumbnail: item.thumbnailUrl)
+                            }
+                        }
+                        NavigationLink(value: Route.feed(id: "local:recommended", name: "おすすめ")) {
+                            Text("もっと見る").font(.footnote)
+                        }
+                    }
+                }
                 NavigationLink(value: Route.search) { Label("検索", systemImage: "magnifyingglass") }
                 NavigationLink(value: Route.library) { Label("ライブラリ", systemImage: "tray.full") }
                 NavigationLink(value: Route.playlists) { Label("プレイリスト", systemImage: "music.note.list") }
@@ -68,7 +84,7 @@ struct HomeView: View {
                 NavigationLink(value: Route.settings) { Label("設定", systemImage: "gearshape") }
                 if !feeds.isEmpty {
                     Section("アカウント") {
-                        ForEach(feeds) { feed in
+                        ForEach(feeds.filter { $0.id != "local:recommended" }) { feed in
                             NavigationLink(value: Route.feed(id: feed.id, name: feed.name)) {
                                 ItemRow(title: feed.name, subtitle: feed.siteName, icon: "person.crop.circle")
                             }
@@ -77,7 +93,11 @@ struct HomeView: View {
                 }
             }
             .task(id: router.path.isEmpty) {
-                if router.path.isEmpty, let loaded = try? await APIClient.shared.feeds() { feeds = loaded }
+                guard router.path.isEmpty else { return }
+                if let loaded = try? await APIClient.shared.feeds() { feeds = loaded }
+                if let reco = try? await APIClient.shared.feed("local:recommended", page: 1) {
+                    recommended = reco.items
+                }
             }
             .navigationDestination(for: Route.self) { route in
                 switch route {
