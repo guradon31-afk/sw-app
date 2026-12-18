@@ -104,7 +104,7 @@ struct ChannelView: View {
     @State private var nextPage: Int? = 1
     @State private var loading = false
     @State private var error: String?
-    /// nil: 未確認 / "local": このアプリで登録済み / "youtube": YouTube側で登録済み / "": 未登録
+    /// nil: 未確認 / "local": このアプリで登録済み / "account": アカウント側で登録済み / "": 未登録
     @State private var subscription: String?
 
     var body: some View {
@@ -144,8 +144,8 @@ struct ChannelView: View {
     @ViewBuilder
     private func subscribeButton(_ state: String) -> some View {
         switch state {
-        case "youtube":
-            Label("登録済み(YouTube)", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+        case "account":
+            Label("登録済み(アカウント)", systemImage: "checkmark.circle").foregroundStyle(.secondary)
         case "local":
             Button { Task { await toggleSubscription(false) } } label: {
                 Label("登録済み", systemImage: "checkmark.circle.fill")

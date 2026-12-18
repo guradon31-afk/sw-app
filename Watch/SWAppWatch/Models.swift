@@ -46,7 +46,7 @@ struct VideoDetail: Codable, Hashable, Sendable {
 struct SubscriptionInfo: Codable, Hashable, Sendable {
     let id: String
     let name: String
-    let source: String   // "local"(このアプリで登録) / "youtube"(YouTube側の登録)
+    let source: String   // "local"(このアプリで登録) / "account"(アカウント側の登録)
 }
 
 struct SubscriptionsResponse: Codable, Sendable {
