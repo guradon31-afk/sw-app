@@ -101,6 +101,7 @@ struct ChannelView: View {
 
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var downloads: Downloads
+    @EnvironmentObject private var router: Router
 
     @State private var name: String?
     @State private var items: [SearchItem] = []
