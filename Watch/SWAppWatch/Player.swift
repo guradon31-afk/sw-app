@@ -79,6 +79,8 @@ final class Player: ObservableObject {
     private var inBackground = false
     /// 画面が非アクティブ(手首を下ろした等)かどうか。アプリ側から知らせる。
     var sceneInactive = false
+    /// 画面が前面(アクティブ)か。前面でない間は映像の表示を外す(つないだままだとwatchOSに止められる)
+    @Published var sceneActive = true
     /// 動画を再生中に、音声版のURLを先に取っておく(アプリを閉じた瞬間に通信なしで切り替えるため)
     private var backgroundAudio: (itemId: UUID, url: URL)?
     private var backgroundAudioTask: Task<Void, Never>?
@@ -420,12 +422,14 @@ final class Player: ObservableObject {
         if mode == .audio || wantsBackground {
             do {
                 try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
-                if try await session.activate(options: []) {
+                let activated = try await session.activate(options: [])
+                DebugLog.shared.add("longForm activate=\(activated) mode=\(mode.rawValue)")
+                if activated {
                     longFormActive = true
                     return
                 }
             } catch {
-                print("[audio] longFormAudio activate failed: \(error)")
+                DebugLog.shared.add("longForm activate error: \(error.localizedDescription)")
             }
         }
         longFormActive = false
@@ -446,6 +450,7 @@ final class Player: ObservableObject {
     /// こちらは再生中のつもりなのに止まった時(画面オフ・アプリを閉じた等でwatchOSに止められた)に再開する。
     /// 自分で止める時は先に phase を .paused にしているので、ここには来ない。
     private func handleRateChange() {
+        DebugLog.shared.add("rate=\(avPlayer.rate) phase=\(phase) inBg=\(inBackground) inactive=\(sceneInactive) longForm=\(longFormActive) status=\(avPlayer.timeControlStatus.rawValue)")
         guard avPlayer.rate == 0, phase == .playing, !interrupted,
               let item = avPlayer.currentItem, item === currentPlayerItem else { return }
         // 最後まで再生して止まった時は、終わりの処理(handleEnd)に任せる
@@ -498,6 +503,7 @@ final class Player: ObservableObject {
 
     /// アプリを閉じた: 動画は同じ位置から音声だけに切り替えて鳴らし続ける(イヤホン時のみ)
     func enterBackground() {
+        DebugLog.shared.add("enterBackground phase=\(phase) mode=\(current?.mode.rawValue ?? "-") longForm=\(longFormActive) audioReady=\(backgroundAudio?.itemId == current?.id)")
         guard !inBackground, longFormActive, phase == .playing, let item = current, item.mode == .video
         else { return }
         inBackground = true
@@ -516,6 +522,7 @@ final class Player: ObservableObject {
 
     /// 取ってあるURLへ、同じ位置からすぐ切り替える(通信の待ちなし)
     private func switchNow(to url: URL) {
+        DebugLog.shared.add("switchNow to audio at \(Int(elapsed))s")
         prepareTask?.cancel()
         if let old = preloaded {
             avPlayer.remove(old.item)
@@ -533,6 +540,8 @@ final class Player: ObservableObject {
 
     /// アプリを開いた: 音声に切り替えていた動画を、同じ位置から映像付きに戻す
     func enterForeground() {
+        DebugLog.shared.add("enterForeground inBg=\(inBackground) phase=\(phase)")
+        DebugLog.shared.flush()
         guard inBackground else { return }
         inBackground = false
         if current?.mode == .video, phase == .playing || phase == .paused {

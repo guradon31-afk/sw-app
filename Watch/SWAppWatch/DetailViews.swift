@@ -121,7 +121,9 @@ struct NowPlayingView: View {
     @State private var hideTask: Task<Void, Never>?
 
     private var showsVideo: Bool {
-        player.current?.mode == .video && (player.phase == .playing || player.phase == .paused)
+        // 前面でない間は映像の表示を外す(プレイヤーが映像につながったままだとwatchOSに止められる)
+        player.sceneActive && player.current?.mode == .video
+            && (player.phase == .playing || player.phase == .paused)
     }
 
     @State private var page = 0

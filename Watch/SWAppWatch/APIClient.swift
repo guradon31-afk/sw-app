@@ -197,6 +197,13 @@ final class APIClient: Sendable {
         _ = try? await request("/v1/history", method: "POST", body: body)
     }
 
+    /// 診断ログを送る(送れたら true)
+    func sendLog(_ lines: [String]) async -> Bool {
+        guard let (_, http) = try? await request("/v1/client-log", method: "POST", body: ["lines": lines])
+        else { return false }
+        return http.statusCode == 204
+    }
+
     func subscriptions() async throws -> [SubscriptionInfo] {
         try await get(SubscriptionsResponse.self, "/v1/subscriptions").subscriptions
     }

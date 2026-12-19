@@ -16,6 +16,8 @@ struct SWAppWatchApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             player.sceneInactive = phase == .inactive
+            player.sceneActive = phase == .active
+            DebugLog.shared.add("scenePhase=\(phase)")
             switch phase {
             case .background:
                 player.enterBackground()
