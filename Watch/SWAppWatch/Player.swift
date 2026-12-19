@@ -293,7 +293,6 @@ final class Player: ObservableObject {
     /// 再生が始まった(または次へ切り替わった)時の共通処理: 履歴・Now Playing・次の準備
     private func becameCurrent() {
         updateNowPlaying()
-        prefetchBackgroundAudio()
         if let item = current, let videoId = item.videoId {
             playedIds.append(videoId)
             if playedIds.count > 200 { playedIds.removeFirst(playedIds.count - 200) }
@@ -450,7 +449,9 @@ final class Player: ObservableObject {
     /// こちらは再生中のつもりなのに止まった時(画面オフ・アプリを閉じた等でwatchOSに止められた)に再開する。
     /// 自分で止める時は先に phase を .paused にしているので、ここには来ない。
     private func handleRateChange() {
-        DebugLog.shared.add("rate=\(avPlayer.rate) phase=\(phase) inBg=\(inBackground) inactive=\(sceneInactive) longForm=\(longFormActive) status=\(avPlayer.timeControlStatus.rawValue)")
+        // 診断ログに残すだけにする(自動で再開・切り替えすると、かえってwatchOSに止められたため)
+        DebugLog.shared.add("rate=\(avPlayer.rate) phase=\(phase) longForm=\(longFormActive) status=\(avPlayer.timeControlStatus.rawValue)")
+        return
         guard avPlayer.rate == 0, phase == .playing, !interrupted,
               let item = avPlayer.currentItem, item === currentPlayerItem else { return }
         // 最後まで再生して止まった時は、終わりの処理(handleEnd)に任せる

@@ -15,21 +15,10 @@ struct SWAppWatchApp: App {
                 .environmentObject(router)
         }
         .onChange(of: scenePhase) { _, phase in
-            player.sceneInactive = phase == .inactive
-            player.sceneActive = phase == .active
+            // DTVViewerと同じく、閉じた時に特別なことはしない(切り替えるとかえって止められた)。
+            // 状態の変化は診断ログに残すだけ。
             DebugLog.shared.add("scenePhase=\(phase)")
-            switch phase {
-            case .background:
-                player.enterBackground()
-            case .active:
-                player.enterForeground()
-            case .inactive:
-                // ホームに戻る・画面が消える時は、まず inactive になり、すぐ background になる。
-                // 止められる前に音声だけに切り替えておく(戻ってきたら動画に戻す)。
-                player.enterBackground()
-            @unknown default:
-                break
-            }
+            if phase == .active { DebugLog.shared.flush() }
         }
     }
 }
