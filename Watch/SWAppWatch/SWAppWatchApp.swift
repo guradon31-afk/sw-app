@@ -17,6 +17,7 @@ struct SWAppWatchApp: App {
         .onChange(of: scenePhase) { _, phase in
             // DTVViewerと同じく、閉じた時に特別なことはしない(切り替えるとかえって止められた)。
             // 状態の変化は診断ログに残すだけ。
+            player.sceneActive = phase == .active
             DebugLog.shared.add("scenePhase=\(phase)")
             if phase == .active { DebugLog.shared.flush() }
         }

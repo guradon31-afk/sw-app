@@ -485,22 +485,28 @@ final class Player: ObservableObject {
     /// こちらは再生中のつもりなのに止まった時(画面オフ・アプリを閉じた等でwatchOSに止められた)に再開する。
     /// 自分で止める時は先に phase を .paused にしているので、ここには来ない。
     private func handleRateChange() {
-        // 診断ログに残すだけにする(自動で再開・切り替えすると、かえってwatchOSに止められたため)
-        DebugLog.shared.add("rate=\(avPlayer.rate) phase=\(phase) longForm=\(longFormActive) status=\(avPlayer.timeControlStatus.rawValue)")
-        return
-        guard avPlayer.rate == 0, phase == .playing, !interrupted,
+        DebugLog.shared.add("rate=\(avPlayer.rate) phase=\(phase) active=\(sceneActive) longForm=\(longFormActive) status=\(avPlayer.timeControlStatus.rawValue)")
+        // 文字盤に戻ると、watchOSは動画の再生を一度止める(▶を押せば続きが流れる)。
+        // こちらは再生中のつもりなのに、画面から離れた時に止められたら、自分で再生し直す。
+        guard avPlayer.rate == 0, phase == .playing, !sceneActive, !interrupted, longFormActive,
               let item = avPlayer.currentItem, item === currentPlayerItem else { return }
-        // 最後まで再生して止まった時は、終わりの処理(handleEnd)に任せる
-        if item.duration.isNumeric, item.currentTime() >= item.duration - CMTime(seconds: 0.5, preferredTimescale: 600) {
-            return
+        if item.duration.isNumeric,
+           item.currentTime() >= item.duration - CMTime(seconds: 0.5, preferredTimescale: 600) {
+            return  // 最後まで再生して止まった時は終わりの処理に任せる
         }
-        guard longFormActive else { return }  // スピーカー再生は閉じると止まる(watchOSの決まり)
-        if current?.mode == .video, sceneInactive, !inBackground {
-            enterBackground()  // 画面オフ中の動画は、音声だけに切り替えて続ける
-        } else {
-            avPlayer.play()
+        let now = Date()
+        resumeAttempts = resumeAttempts.filter { now.timeIntervalSince($0) < 20 }
+        guard resumeAttempts.count < 3 else { return }  // watchOSと取り合いにならないよう、少しだけ
+        resumeAttempts.append(now)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard self.phase == .playing, self.avPlayer.rate == 0 else { return }
+            DebugLog.shared.add("auto resume in background")
+            self.avPlayer.play()
         }
     }
+
+    private var resumeAttempts: [Date] = []
 
     /// 動画と音声のみを切り替える(同じ位置から続ける)
     func setMode(_ mode: Mode) {
