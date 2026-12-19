@@ -26,7 +26,6 @@ struct PlaylistsView: View {
         }
         .navigationTitle("プレイリスト")
         .task { await load() }
-        .onAppear { lastPlayed = LastPlayed.get("pl:\(pid)") }
         .refreshable { await load() }
     }
 
@@ -110,6 +109,7 @@ struct PlaylistDetailView: View {
             }
         }
         .task { await load() }
+        .onAppear { lastPlayed = LastPlayed.get("pl:\(pid)") }
     }
 
     /// Watch内 → サーバーのライブラリ → サーバー経由の再生、の順に使える取得元を選ぶ
