@@ -223,6 +223,12 @@ final class APIClient: Sendable {
                       query: [URLQueryItem(name: "limit", value: "20")]).items
     }
 
+    /// 動画サイトの再生リストの中身。id は "<サイト>:<再生リストID>"
+    func list(_ id: String, page: Int) async throws -> ChannelResponse {
+        try await get(ChannelResponse.self, "/v1/list/\(encoded(id))",
+                      query: [URLQueryItem(name: "page", value: String(page))])
+    }
+
     func video(_ id: String) async throws -> VideoDetail {
         try await get(VideoDetail.self, "/v1/video/\(encoded(id))")
     }

@@ -25,6 +25,7 @@ struct SearchItem: Codable, Hashable, Identifiable, Sendable {
     let isLive: Bool?
 
     var isChannel: Bool { kind == "channel" }
+    var isPlaylist: Bool { kind == "playlist" }
 }
 
 struct SearchResponse: Codable, Sendable {

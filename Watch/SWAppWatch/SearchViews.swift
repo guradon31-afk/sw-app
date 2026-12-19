@@ -96,6 +96,11 @@ struct ChannelView: View {
     let channelId: String
     let initialName: String?
     var isFeed = false
+    /// 動画サイトの再生リストの中身を出す(「全部再生」付き)
+    var isList = false
+
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var downloads: Downloads
 
     @State private var name: String?
     @State private var items: [SearchItem] = []
@@ -111,19 +116,35 @@ struct ChannelView: View {
         LoadState(loading: loading, error: error, isEmpty: items.isEmpty, emptyText: "動画がありません",
                   retry: { Task { await loadMore() } }) {
             List {
-                if !isFeed, let subscription {
+                if isList, !items.isEmpty {
+                    Button { playAll(from: 0) } label: { Label("全部再生", systemImage: "play.fill") }
+                }
+                if !isFeed, !isList, let subscription {
                     subscribeButton(subscription)
                 }
                 if tabs.count > 1 {
                     Picker("表示", selection: $tab) {
                         Text("動画").tag("videos")
-                        Text("ライブ").tag("streams")
+                        if tabs.contains("streams") { Text("ライブ").tag("streams") }
+                        if tabs.contains("playlists") { Text("再生リスト").tag("playlists") }
                     }
                 }
-                ForEach(items) { item in
+                ForEach(Array(items.enumerated()), id: \.element.id) { offset, item in
                     if item.isChannel {
                         NavigationLink(value: Route.channel(id: item.id, name: item.title)) {
                             ItemRow(title: item.title, icon: "person.crop.circle")
+                        }
+                    } else if item.isPlaylist {
+                        NavigationLink(value: Route.list(id: item.id, name: item.title)) {
+                            ItemRow(title: item.title, subtitle: joined("再生リスト", item.channel),
+                                    thumbnail: item.thumbnailUrl)
+                        }
+                    } else if isList {
+                        // 再生リストの中では、押した動画から最後まで続けて再生する
+                        Button { playAll(from: offset) } label: {
+                            ItemRow(title: item.title,
+                                    subtitle: joined(formatDuration(item.durationSec), item.channel),
+                                    thumbnail: item.thumbnailUrl)
                         }
                     } else {
                         PlayVideoRow(item: item,
@@ -138,7 +159,7 @@ struct ChannelView: View {
                 }
             }
         }
-        .navigationTitle(name ?? initialName ?? "チャンネル")
+        .navigationTitle(name ?? initialName ?? (isList ? "再生リスト" : "チャンネル"))
         .task {
             if items.isEmpty { await loadMore() }
             if !isFeed, subscription == nil { await loadSubscription() }
@@ -167,6 +188,22 @@ struct ChannelView: View {
         }
     }
 
+    /// 再生リストを、指定の位置から最後まで動画で続けて再生する
+    private func playAll(from offset: Int) {
+        let videos = items.filter { !$0.isChannel && !$0.isPlaylist }
+        guard !videos.isEmpty else { return }
+        let start = items[offset...].firstIndex(where: { !$0.isChannel && !$0.isPlaylist })
+            .flatMap { idx in videos.firstIndex(of: items[idx]) } ?? 0
+        let queue = videos.map { v -> PlayItem in
+            let source: PlayItem.Source = downloads.item(v.id, .video).map { .local(downloads.fileURL($0)) }
+                ?? .stream(id: v.id)
+            return PlayItem(title: v.title, mode: .video, durationSec: v.durationSec, source: source,
+                            videoId: v.id, channel: v.channel, channelId: v.channelId)
+        }
+        player.play(queue, startAt: start)
+        router.go(.nowPlaying)
+    }
+
     private func loadSubscription() async {
         let subs = (try? await APIClient.shared.subscriptions()) ?? []
         subscription = subs.first { $0.id == channelId }?.source ?? ""
@@ -193,7 +230,8 @@ struct ChannelView: View {
         do {
             let requested = tab
             let result = isFeed ? try await APIClient.shared.feed(channelId, page: page)
-                                : try await APIClient.shared.channel(channelId, page: page, tab: tab)
+                : isList ? try await APIClient.shared.list(channelId, page: page)
+                : try await APIClient.shared.channel(channelId, page: page, tab: tab)
             guard requested == tab else { loading = false; return }  // 読み込み中に切り替えられた
             if let n = result.name { name = n }
             if let t = result.tabs { tabs = t }
