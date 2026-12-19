@@ -74,7 +74,7 @@ final class Player: ObservableObject {
     /// このセッションで再生した動画(自動再生で同じ動画に戻らないように)
     private var playedIds: [String] = []
     /// イヤホン向けの長時間再生の音声として開始できたか(アプリを閉じても鳴り続けられるか)
-    private var longFormActive = false
+    @Published private(set) var longFormActive = false
     /// アプリを閉じている間は、動画も音声だけで流す
     private var inBackground = false
     /// 画面が非アクティブ(手首を下ろした等)かどうか。アプリ側から知らせる。
@@ -413,12 +413,11 @@ final class Player: ObservableObject {
     private func activateAudioSession(for mode: Mode) async {
         let session = AVAudioSession.sharedInstance()
         if longFormActive { return }
-        // 音声、またはBluetoothイヤホンにつないでいる時は、長時間再生の音声として開始する。
-        // こうするとアプリを閉じても鳴り続けられる(UIBackgroundModes=audio)。
-        let bluetooth = session.currentRoute.outputs.contains {
-            [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP].contains($0.portType)
-        }
-        if mode == .audio || bluetooth {
+        // 長時間再生の音声として開始すると、アプリを閉じても鳴り続けられる(出力はBluetoothイヤホン)。
+        // 開始前は出力先が決まっておらずイヤホンの有無を判定できないため、動画でも試す
+        // (イヤホンが無ければ出力先を選ぶ画面が出て、閉じるとスピーカーで再生する)。
+        let wantsBackground = UserDefaults.standard.object(forKey: "backgroundPlayback") as? Bool ?? true
+        if mode == .audio || wantsBackground {
             do {
                 try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
                 if try await session.activate(options: []) {

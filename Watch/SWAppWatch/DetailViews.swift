@@ -256,6 +256,9 @@ struct NowPlayingMenu: View {
         if let item = player.current {
             List {
                 Text(item.title).font(.footnote).lineLimit(2)
+                Label(player.longFormActive ? "閉じても再生できます" : "閉じると止まります(イヤホン未使用)",
+                      systemImage: player.longFormActive ? "checkmark.circle" : "exclamationmark.circle")
+                    .font(.caption2).foregroundStyle(.secondary)
                 if item.mode == .video {
                     Button { player.setMode(.audio) } label: { Label("音声のみにする", systemImage: "headphones") }
                 } else {

@@ -22,12 +22,9 @@ struct SWAppWatchApp: App {
             case .active:
                 player.enterForeground()
             case .inactive:
-                // 手首を下ろした(画面オフ)状態が続いたら、音声だけに切り替えて止まらないようにする。
-                // 通知などで一瞬だけ inactive になった時は切り替えない。
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(2))
-                    if player.sceneInactive { player.enterBackground() }
-                }
+                // ホームに戻る・画面が消える時は、まず inactive になり、すぐ background になる。
+                // 止められる前に音声だけに切り替えておく(戻ってきたら動画に戻す)。
+                player.enterBackground()
             @unknown default:
                 break
             }
@@ -137,6 +134,7 @@ struct HomeView: View {
 
 struct SettingsView: View {
     @AppStorage("autoplayMode") private var autoplay = AutoplayMode.related.rawValue
+    @AppStorage("backgroundPlayback") private var backgroundPlayback = true
 
     var body: some View {
         List {
@@ -144,6 +142,9 @@ struct SettingsView: View {
                 ForEach(AutoplayMode.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
             }
             Text("最後まで再生したら、選んだものから次の動画を自動で再生します。")
+                .font(.caption2).foregroundStyle(.secondary)
+            Toggle("閉じても再生(イヤホン)", isOn: $backgroundPlayback)
+            Text("動画もイヤホンで再生し、アプリを閉じたら音声だけで続けます。イヤホンが無い時は出力先を選ぶ画面が出ます。")
                 .font(.caption2).foregroundStyle(.secondary)
         }
         .navigationTitle("設定")
