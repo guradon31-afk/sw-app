@@ -6,6 +6,8 @@ struct SearchView: View {
     @State private var query = ""
     @State private var sites: [Site] = []
     @State private var site = "all"
+    /// 検索する種類: video(動画) / playlist(再生リスト、YouTubeのみ)
+    @State private var searchType = "video"
     @AppStorage("recentQueries") private var recentRaw = ""
 
     private var recent: [String] { recentRaw.split(separator: "\n").map(String.init) }
@@ -14,9 +16,15 @@ struct SearchView: View {
         List {
             TextField("検索", text: $query)
                 .onSubmit(submit)
-            Picker("サイト", selection: $site) {
-                Text("すべて").tag("all")
-                ForEach(sites) { Text($0.name).tag($0.id) }
+            Picker("種類", selection: $searchType) {
+                Text("動画").tag("video")
+                Text("再生リスト").tag("playlist")
+            }
+            if searchType == "video" {
+                Picker("サイト", selection: $site) {
+                    Text("すべて").tag("all")
+                    ForEach(sites) { Text($0.name).tag($0.id) }
+                }
             }
             if !recent.isEmpty {
                 Section("最近の検索") {
@@ -39,13 +47,14 @@ struct SearchView: View {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         recentRaw = ([q] + recent.filter { $0 != q }).prefix(8).joined(separator: "\n")
-        router.go(.results(query: q, site: site))
+        router.go(.results(query: q, site: searchType == "playlist" ? "youtube" : site, type: searchType))
     }
 }
 
 struct SearchResultsView: View {
     let query: String
     let site: String
+    var type = "video"
 
     @EnvironmentObject private var router: Router
 
@@ -59,10 +68,17 @@ struct SearchResultsView: View {
                   retry: { Task { await loadMore() } }) {
             List {
                 ForEach(items) { item in
+                    if item.isPlaylist {
+                        NavigationLink(value: Route.list(id: item.id, name: item.title)) {
+                            ItemRow(title: item.title, subtitle: joined("再生リスト", item.channel),
+                                    thumbnail: item.thumbnailUrl)
+                        }
+                    } else {
                     PlayVideoRow(item: item,
                                  subtitle: joined(item.isLive == true ? "🔴LIVE" : nil,
                                                   site == "all" ? router.siteNames[item.site] : nil,
                                                   formatDuration(item.durationSec), item.channel))
+                    }
                 }
                 if nextPage != nil {
                     Button(loading ? "読み込み中…" : "もっと見る") { Task { await loadMore() } }
@@ -79,7 +95,7 @@ struct SearchResultsView: View {
         loading = true
         error = nil
         do {
-            let result = try await APIClient.shared.search(query, site: site, page: page)
+            let result = try await APIClient.shared.search(query, site: site, page: page, type: type)
             let known = Set(items.map(\.id))
             items += result.items.filter { !known.contains($0.id) }
             nextPage = result.nextPage
@@ -113,6 +129,7 @@ struct ChannelView: View {
     @State private var order = "playlist"
     @State private var isFavorite: Bool?
     @State private var askSaveAll = false
+    @State private var showBulkAdd = false
     @State private var saveAllMessage: String?
     @State private var tabs: [String] = []
     /// nil: 未確認 / "local": このアプリで登録済み / "account": アカウント側で登録済み / "": 未登録
@@ -139,6 +156,9 @@ struct ChannelView: View {
                     }
                     Button { askSaveAll = true } label: {
                         Label("全部Watchに保存", systemImage: "arrow.down.circle")
+                    }
+                    Button { showBulkAdd = true } label: {
+                        Label("プレイリストに丸ごと追加", systemImage: "text.badge.plus")
                     }
                     if let saveAllMessage {
                         Text(saveAllMessage).font(.footnote).foregroundStyle(.secondary)
@@ -185,6 +205,9 @@ struct ChannelView: View {
             }
         }
         .navigationTitle(name ?? initialName ?? (isList ? "再生リスト" : "チャンネル"))
+        .sheet(isPresented: $showBulkAdd) {
+            BulkAddSheet(listName: name ?? initialName ?? "再生リスト", loadAll: { await allVideos() })
+        }
         .confirmationDialog("この再生リストの動画を全部Watchに保存します", isPresented: $askSaveAll) {
             Button("動画で保存") { Task { await saveAll(.video) } }
             Button("音声で保存") { Task { await saveAll(.audio) } }
@@ -242,9 +265,8 @@ struct ChannelView: View {
         }
     }
 
-    /// 再生リストの動画を(今の並び順で)全部取ってきて、Watchへまとめて保存する
-    private func saveAll(_ mode: Mode) async {
-        saveAllMessage = "一覧を読み込んでいます…"
+    /// 再生リストの動画を(今の並び順で)全部取ってくる
+    private func allVideos() async -> [SearchItem] {
         var all: [SearchItem] = []
         var page: Int? = 1
         while let p = page, p <= 50 {
@@ -252,6 +274,13 @@ struct ChannelView: View {
             all += result.items.filter { !$0.isChannel && !$0.isPlaylist && $0.isLive != true }
             page = result.nextPage
         }
+        return all
+    }
+
+    /// 再生リストの動画を(今の並び順で)全部取ってきて、Watchへまとめて保存する
+    private func saveAll(_ mode: Mode) async {
+        saveAllMessage = "一覧を読み込んでいます…"
+        let all = await allVideos()
         guard !all.isEmpty else {
             saveAllMessage = "保存できる動画がありませんでした"
             return
@@ -322,4 +351,62 @@ struct ChannelView: View {
 func formatDate(_ iso: String?) -> String {
     guard let iso, iso.count >= 10 else { return "" }
     return iso.prefix(10).replacingOccurrences(of: "-", with: "/")
+}
+
+
+/// 動画サイトの再生リストを、アプリのプレイリストへ丸ごと入れる画面
+struct BulkAddSheet: View {
+    let listName: String
+    let loadAll: () async -> [SearchItem]
+
+    @EnvironmentObject private var downloads: Downloads
+    @Environment(\.dismiss) private var dismiss
+    @State private var playlists: [PlaylistSummary] = []
+    @State private var mode: Mode = .video
+    @State private var alsoDownload = true
+    @State private var working = false
+    @State private var message: String?
+
+    var body: some View {
+        List {
+            Picker("形式", selection: $mode) {
+                Text("動画").tag(Mode.video)
+                Text("音声").tag(Mode.audio)
+            }
+            Toggle("Watchにも保存", isOn: $alsoDownload)
+            if let message { Text(message).font(.footnote) }
+            if working { ProgressView() }
+            Button { Task { await add(to: nil) } } label: {
+                Label("新しいプレイリスト「\(listName)」", systemImage: "plus")
+            }
+            .disabled(working)
+            ForEach(playlists) { p in
+                Button(p.name) { Task { await add(to: p.pid) } }.disabled(working)
+            }
+        }
+        .task { playlists = (try? await APIClient.shared.playlists()) ?? [] }
+    }
+
+    private func add(to pid: String?) async {
+        working = true
+        message = "一覧を読み込んでいます…"
+        defer { working = false }
+        let videos = await loadAll()
+        guard !videos.isEmpty else {
+            message = "追加できる動画がありませんでした"
+            return
+        }
+        do {
+            let target = try await pid ?? APIClient.shared.createPlaylist(listName).pid
+            let added = try await APIClient.shared.addToPlaylistBulk(target, mode: mode, items: videos)
+            if alsoDownload {
+                downloads.downloadAll(videos.map { ($0.id, $0.title, $0.durationSec) }, mode: mode)
+            }
+            message = "\(added)本を追加しました" + (alsoDownload ? "(Watchへの保存も開始)" : "")
+            try? await Task.sleep(for: .seconds(1.5))
+            dismiss()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
 }

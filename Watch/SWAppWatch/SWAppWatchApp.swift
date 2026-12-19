@@ -28,7 +28,7 @@ struct SWAppWatchApp: App {
 /// (画面ごとに遷移の仕組みを混ぜると、watchOSで戻されてしまう不具合が出たため)。
 enum Route: Hashable {
     case search
-    case results(query: String, site: String)
+    case results(query: String, site: String, type: String)
     case video(String)
     case channel(id: String, name: String?)
     case feed(id: String, name: String)
@@ -108,7 +108,7 @@ struct HomeView: View {
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .search: SearchView()
-                case .results(let query, let site): SearchResultsView(query: query, site: site)
+                case .results(let query, let site, let type): SearchResultsView(query: query, site: site, type: type)
                 case .video(let id): VideoDetailView(videoId: id)
                 case .channel(let id, let name): ChannelView(channelId: id, initialName: name)
                 case .feed(let id, let name): ChannelView(channelId: id, initialName: name, isFeed: true)

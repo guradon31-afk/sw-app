@@ -162,11 +162,23 @@ final class APIClient: Sendable {
         try await get(SitesResponse.self, "/v1/sites").sites
     }
 
-    func search(_ q: String, site: String, page: Int) async throws -> SearchResponse {
+    /// type: "video"(動画) / "playlist"(再生リスト)
+    func search(_ q: String, site: String, page: Int, type: String = "video") async throws -> SearchResponse {
         try await get(SearchResponse.self, "/v1/search", query: [
             URLQueryItem(name: "q", value: q), URLQueryItem(name: "site", value: site),
-            URLQueryItem(name: "page", value: String(page)),
+            URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "type", value: type),
         ])
+    }
+
+    /// プレイリストにまとめて追加する(追加できた件数を返す)
+    func addToPlaylistBulk(_ pid: String, mode: Mode, items: [SearchItem]) async throws -> Int {
+        struct R: Decodable { let added: Int }
+        let body: [String: Any] = ["mode": mode.rawValue, "items": items.map { item -> [String: Any] in
+            var d: [String: Any] = ["id": item.id, "title": item.title]
+            if let duration = item.durationSec { d["duration_sec"] = duration }
+            return d
+        }]
+        return try await get(R.self, "/v1/playlists/\(pid)/items/bulk", method: "POST", body: body).added
     }
 
     /// 投稿者の動画一覧。id は "<サイト>:<チャンネルID>"
