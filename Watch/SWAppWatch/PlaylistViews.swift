@@ -26,6 +26,7 @@ struct PlaylistsView: View {
         }
         .navigationTitle("プレイリスト")
         .task { await load() }
+        .onAppear { lastPlayed = LastPlayed.get("pl:\(pid)") }
         .refreshable { await load() }
     }
 
@@ -66,18 +67,28 @@ struct PlaylistDetailView: View {
     @EnvironmentObject private var router: Router
     @State private var playlist: Playlist?
     @State private var error: String?
+    @State private var lastPlayed: LastPlayed.Entry?
 
     var body: some View {
         Group {
             if let playlist {
                 List {
+                    if let lastPlayed, let offset = playlist.items.firstIndex(where: { $0.id == lastPlayed.videoId }) {
+                        Button { play(from: offset) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label("前回の続き", systemImage: "play.circle.fill").font(.footnote)
+                                Text(lastPlayed.title).font(.body).lineLimit(2)
+                            }
+                        }
+                    }
                     if !playlist.items.isEmpty {
                         Button { play(from: 0) } label: { Label("全部再生", systemImage: "play.fill") }
                     }
                     ForEach(Array(playlist.items.enumerated()), id: \.element.itemId) { offset, entry in
                         Button { play(from: offset) } label: {
                             ItemRow(title: entry.title,
-                                    subtitle: joined(entry.mode.label, formatDuration(entry.durationSec),
+                                    subtitle: joined(lastPlayed?.videoId == entry.id ? "▶前回" : nil,
+                                                     entry.mode.label, formatDuration(entry.durationSec),
                                                      entry.fileUrl != nil ? "保存済み" : nil),
                                     icon: entry.mode.icon)
                         }
@@ -116,12 +127,13 @@ struct PlaylistDetailView: View {
             return PlayItem(title: entry.title, mode: entry.mode, durationSec: entry.durationSec, source: source,
                             videoId: entry.id)
         }
-        player.play(items, startAt: offset)
+        player.play(items, startAt: offset, context: "pl:\(pid)")
         router.go(.nowPlaying)
     }
 
     private func load() async {
         do { playlist = try await APIClient.shared.playlist(pid) } catch { self.error = error.localizedDescription }
+        lastPlayed = LastPlayed.get("pl:\(pid)")
     }
 
     private func remove(_ entry: PlaylistEntry) async {

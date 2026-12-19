@@ -182,8 +182,12 @@ final class Player: ObservableObject {
 
     // MARK: - 操作
 
-    func play(_ items: [PlayItem], startAt: Int = 0) {
+    /// 再生リストから再生している時の、その再生リストの目印(前回どこまで見たかを覚えるため)
+    private var contextKey: String?
+
+    func play(_ items: [PlayItem], startAt: Int = 0, context: String? = nil) {
         guard !items.isEmpty else { return }
+        contextKey = context
         queue = items
         index = min(max(0, startAt), items.count - 1)
         load()
@@ -329,6 +333,9 @@ final class Player: ObservableObject {
     /// 再生が始まった(または次へ切り替わった)時の共通処理: 履歴・Now Playing・次の準備
     private func becameCurrent() {
         updateNowPlaying()
+        if let contextKey, let item = current, let videoId = item.videoId {
+            LastPlayed.save(contextKey, videoId: videoId, title: item.title)
+        }
         if let item = current, let videoId = item.videoId {
             playedIds.append(videoId)
             if playedIds.count > 200 { playedIds.removeFirst(playedIds.count - 200) }
@@ -656,5 +663,31 @@ final class Player: ObservableObject {
             Task { @MainActor in self?.previous() }
             return .success
         }
+    }
+}
+
+
+/// 再生リストごとの「前回最後に再生した動画」(Watch内に保存)
+enum LastPlayed {
+    struct Entry: Codable, Sendable {
+        let videoId: String
+        let title: String
+    }
+
+    private static let key = "lastPlayedInLists"
+
+    private static func all() -> [String: Entry] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let map = try? JSONDecoder().decode([String: Entry].self, from: data) else { return [:] }
+        return map
+    }
+
+    static func get(_ list: String) -> Entry? { all()[list] }
+
+    static func save(_ list: String, videoId: String, title: String) {
+        var map = all()
+        map[list] = Entry(videoId: videoId, title: title)
+        if map.count > 300 { map = Dictionary(uniqueKeysWithValues: Array(map).suffix(300)) }
+        if let data = try? JSONEncoder().encode(map) { UserDefaults.standard.set(data, forKey: key) }
     }
 }

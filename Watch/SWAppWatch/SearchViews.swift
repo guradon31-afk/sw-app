@@ -130,6 +130,7 @@ struct ChannelView: View {
     @State private var isFavorite: Bool?
     @State private var askSaveAll = false
     @State private var showBulkAdd = false
+    @State private var lastPlayed: LastPlayed.Entry?
     @State private var saveAllMessage: String?
     @State private var tabs: [String] = []
     /// nil: 未確認 / "local": このアプリで登録済み / "account": アカウント側で登録済み / "": 未登録
@@ -139,6 +140,14 @@ struct ChannelView: View {
         LoadState(loading: loading, error: error, isEmpty: items.isEmpty, emptyText: "動画がありません",
                   retry: { Task { await loadMore() } }) {
             List {
+                if isList, let lastPlayed {
+                    Button { Task { await resumeLast(lastPlayed) } } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("前回の続き", systemImage: "play.circle.fill").font(.footnote)
+                            Text(lastPlayed.title).font(.body).lineLimit(2)
+                        }
+                    }
+                }
                 if isList {
                     Picker("並び", selection: $order) {
                         Text("再生リスト順").tag("playlist")
@@ -188,7 +197,8 @@ struct ChannelView: View {
                         // 再生リストの中では、押した動画から最後まで続けて再生する
                         Button { playAll(from: offset) } label: {
                             ItemRow(title: item.title,
-                                    subtitle: joined(formatDuration(item.durationSec), item.channel),
+                                    subtitle: joined(lastPlayed?.videoId == item.id ? "▶前回" : nil,
+                                                     formatDuration(item.durationSec), item.channel),
                                     thumbnail: item.thumbnailUrl)
                         }
                     } else {
@@ -214,6 +224,7 @@ struct ChannelView: View {
         } message: {
             Text("1本ずつ順番に保存します。本数が多いと時間と容量を使います。")
         }
+        .onAppear { if isList { lastPlayed = LastPlayed.get("list:\(channelId)") } }
         .task {
             if isList, isFavorite == nil {
                 isFavorite = (try? await APIClient.shared.favoriteListIds())?.contains(channelId) ?? false
@@ -289,6 +300,22 @@ struct ChannelView: View {
         saveAllMessage = "\(all.count)本を保存の順番待ちに入れました(進み具合は「Watch内」)"
     }
 
+    /// 前回最後に再生した動画から続けて再生する(まだ読み込んでいない所にあれば全部読み込んで探す)
+    private func resumeLast(_ entry: LastPlayed.Entry) async {
+        if let offset = items.firstIndex(where: { $0.id == entry.videoId }) {
+            playAll(from: offset)
+            return
+        }
+        let all = await allVideos()
+        guard let offset = all.firstIndex(where: { $0.id == entry.videoId }) else {
+            saveAllMessage = "前回の動画が再生リストに見つかりませんでした"
+            return
+        }
+        items = all
+        nextPage = nil
+        playAll(from: offset)
+    }
+
     /// 再生リストを、指定の位置から最後まで動画で続けて再生する
     private func playAll(from offset: Int) {
         let videos = items.filter { !$0.isChannel && !$0.isPlaylist }
@@ -301,7 +328,7 @@ struct ChannelView: View {
             return PlayItem(title: v.title, mode: .video, durationSec: v.durationSec, source: source,
                             videoId: v.id, channel: v.channel, channelId: v.channelId)
         }
-        player.play(queue, startAt: start)
+        player.play(queue, startAt: start, context: "list:\(channelId)")
         router.go(.nowPlaying)
     }
 
