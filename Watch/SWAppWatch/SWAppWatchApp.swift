@@ -134,10 +134,10 @@ struct SettingsView: View {
                 ForEach(AutoplayMode.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
             }
             Text("最後まで再生したら、選んだものから次の動画を自動で再生します。")
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(.secondary)
             Toggle("閉じても再生(イヤホン)", isOn: $backgroundPlayback)
             Text("動画もイヤホンで再生し、アプリを閉じたら音声だけで続けます。イヤホンが無い時は出力先を選ぶ画面が出ます。")
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(.secondary)
         }
         .navigationTitle("設定")
     }

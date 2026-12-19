@@ -101,11 +101,11 @@ struct DownloadsView: View {
     var body: some View {
         List {
             if let error = downloads.lastError {
-                Text(error).font(.caption2).foregroundStyle(.red)
+                Text(error).font(.footnote).foregroundStyle(.red)
             }
             ForEach(Array(downloads.active.keys).sorted(), id: \.self) { key in
                 VStack(alignment: .leading) {
-                    Text("保存中").font(.caption2).foregroundStyle(.secondary)
+                    Text("保存中").font(.footnote).foregroundStyle(.secondary)
                     ProgressView(value: downloads.active[key] ?? 0)
                 }
             }
@@ -124,7 +124,7 @@ struct DownloadsView: View {
                 offsets.map { downloads.items[$0] }.forEach(downloads.delete)
             }
             if !downloads.items.isEmpty {
-                Text("合計 \(formatSize(downloads.totalBytes))").font(.caption2).foregroundStyle(.secondary)
+                Text("合計 \(formatSize(downloads.totalBytes))").font(.footnote).foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Watch内")

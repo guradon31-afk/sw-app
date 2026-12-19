@@ -12,7 +12,7 @@ struct PlaylistsView: View {
             TextField("新しいプレイリスト", text: $newName)
                 .onSubmit { Task { await create() } }
             if loading && playlists.isEmpty { ProgressView() }
-            if let error { Text(error).font(.caption2).foregroundStyle(.red) }
+            if let error { Text(error).font(.footnote).foregroundStyle(.red) }
             ForEach(playlists) { p in
                 NavigationLink(value: Route.playlist(p.pid)) {
                     ItemRow(title: p.name, subtitle: "\(p.itemCount)件", icon: "music.note.list")
@@ -149,7 +149,7 @@ struct PlaylistPicker: View {
                     ForEach(modes) { Text($0.label).tag($0) }
                 }
             }
-            if let message { Text(message).font(.caption2) }
+            if let message { Text(message).font(.footnote) }
             ForEach(playlists) { p in
                 Button(p.name) { Task { await add(to: p.pid) } }
             }
