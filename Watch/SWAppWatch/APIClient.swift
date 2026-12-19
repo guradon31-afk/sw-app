@@ -224,9 +224,11 @@ final class APIClient: Sendable {
     }
 
     /// 動画サイトの再生リストの中身。id は "<サイト>:<再生リストID>"
-    func list(_ id: String, page: Int) async throws -> ChannelResponse {
+    /// order: "playlist"(再生リストの並び) / "oldest"(古い順) / "newest"(新しい順)
+    func list(_ id: String, page: Int, order: String = "playlist") async throws -> ChannelResponse {
         try await get(ChannelResponse.self, "/v1/list/\(encoded(id))",
-                      query: [URLQueryItem(name: "page", value: String(page))])
+                      query: [URLQueryItem(name: "page", value: String(page)),
+                              URLQueryItem(name: "order", value: order)])
     }
 
     func video(_ id: String) async throws -> VideoDetail {

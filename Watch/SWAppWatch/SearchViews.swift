@@ -109,6 +109,8 @@ struct ChannelView: View {
     @State private var loading = false
     @State private var error: String?
     @State private var tab = "videos"
+    /// 再生リストの並び順: playlist / oldest / newest
+    @State private var order = "playlist"
     @State private var tabs: [String] = []
     /// nil: 未確認 / "local": このアプリで登録済み / "account": アカウント側で登録済み / "": 未登録
     @State private var subscription: String?
@@ -117,8 +119,15 @@ struct ChannelView: View {
         LoadState(loading: loading, error: error, isEmpty: items.isEmpty, emptyText: "動画がありません",
                   retry: { Task { await loadMore() } }) {
             List {
-                if isList, !items.isEmpty {
-                    Button { playAll(from: 0) } label: { Label("全部再生", systemImage: "play.fill") }
+                if isList {
+                    Picker("並び", selection: $order) {
+                        Text("再生リスト順").tag("playlist")
+                        Text("古い順").tag("oldest")
+                        Text("新しい順").tag("newest")
+                    }
+                    if !items.isEmpty {
+                        Button { playAll(from: 0) } label: { Label("全部再生", systemImage: "play.fill") }
+                    }
                 }
                 if !isFeed, !isList, let subscription {
                     subscribeButton(subscription)
@@ -164,6 +173,11 @@ struct ChannelView: View {
         .task {
             if items.isEmpty { await loadMore() }
             if !isFeed, subscription == nil { await loadSubscription() }
+        }
+        .onChange(of: order) {
+            items = []
+            nextPage = 1
+            Task { await loadMore() }
         }
         .onChange(of: tab) {
             // タブを切り替えたら最初から読み直す
@@ -230,10 +244,11 @@ struct ChannelView: View {
         error = nil
         do {
             let requested = tab
+            let requestedOrder = order
             let result = isFeed ? try await APIClient.shared.feed(channelId, page: page)
-                : isList ? try await APIClient.shared.list(channelId, page: page)
+                : isList ? try await APIClient.shared.list(channelId, page: page, order: order)
                 : try await APIClient.shared.channel(channelId, page: page, tab: tab)
-            guard requested == tab else { loading = false; return }  // 読み込み中に切り替えられた
+            guard requested == tab, requestedOrder == order else { loading = false; return }  // 読み込み中に切り替えられた
             if let n = result.name { name = n }
             if let t = result.tabs { tabs = t }
             let known = Set(items.map(\.id))
