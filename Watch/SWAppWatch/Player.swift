@@ -94,8 +94,23 @@ final class Player: ObservableObject {
     var hasNext: Bool { index + 1 < queue.count }
     var hasPrevious: Bool { index > 0 }
 
+    private var heartbeat: Timer?
+
     private init() {
         configureRemoteCommands()
+        // 診断ログ: 再生中は5秒ごとに状態を記録する(アプリが眠らされると途切れるので分かる)
+        heartbeat = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.phase == .playing || self.phase == .loading else { return }
+                let item = self.avPlayer.currentItem
+                let buffered = item?.loadedTimeRanges.last.map { CMTimeRangeGetEnd($0.timeRangeValue).seconds } ?? 0
+                DebugLog.shared.add(String(format: "hb t=%.1f buf=%.1f rate=%.1f status=%d item=%d err=%@",
+                                           self.elapsed, buffered, self.avPlayer.rate,
+                                           self.avPlayer.timeControlStatus.rawValue,
+                                           item?.status.rawValue ?? -1,
+                                           item?.error?.localizedDescription ?? "-"))
+            }
+        }
         timeObserver = avPlayer.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
@@ -133,6 +148,27 @@ final class Player: ObservableObject {
                 guard type == .ended, self.phase == .playing else { return }
                 if options.contains(.shouldResume) || self.longFormActive { self.avPlayer.play() }
             }
+        })
+        // 診断ログ用: 出力先の変化・割り込み・通信の途切れ・エラー
+        notificationObservers.append(center.addObserver(
+            forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) ?? 0
+            MainActor.assumeIsolated { DebugLog.shared.add("routeChange reason=\(reason)") }
+        })
+        notificationObservers.append(center.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
+            let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) ?? 99
+            MainActor.assumeIsolated { DebugLog.shared.add("interruption type=\(type)") }
+        })
+        notificationObservers.append(center.addObserver(
+            forName: AVPlayerItem.playbackStalledNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { DebugLog.shared.add("playbackStalled") }
+        })
+        notificationObservers.append(center.addObserver(
+            forName: AVPlayerItem.newErrorLogEntryNotification, object: nil, queue: .main) { note in
+            let event = (note.object as? AVPlayerItem)?.errorLog()?.events.last
+            let text = "errorLog \(event?.errorStatusCode ?? 0) \(event?.errorComment ?? "")"
+            MainActor.assumeIsolated { DebugLog.shared.add(text) }
         })
         notificationObservers.append(center.addObserver(
             forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
