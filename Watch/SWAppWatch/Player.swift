@@ -79,6 +79,9 @@ final class Player: ObservableObject {
     private var inBackground = false
     /// 画面が非アクティブ(手首を下ろした等)かどうか。アプリ側から知らせる。
     var sceneInactive = false
+    /// 動画を再生中に、音声版のURLを先に取っておく(アプリを閉じた瞬間に通信なしで切り替えるため)
+    private var backgroundAudio: (itemId: UUID, url: URL)?
+    private var backgroundAudioTask: Task<Void, Never>?
 
     /// 実際に取得する形式。アプリを閉じている間は動画も音声にする。
     private func effectiveMode(_ item: PlayItem) -> Mode {
@@ -288,6 +291,7 @@ final class Player: ObservableObject {
     /// 再生が始まった(または次へ切り替わった)時の共通処理: 履歴・Now Playing・次の準備
     private func becameCurrent() {
         updateNowPlaying()
+        prefetchBackgroundAudio()
         if let item = current, let videoId = item.videoId {
             playedIds.append(videoId)
             if playedIds.count > 200 { playedIds.removeFirst(playedIds.count - 200) }
@@ -470,11 +474,62 @@ final class Player: ObservableObject {
 
     // MARK: - アプリを閉じた時・開いた時
 
+    /// 動画の音声版のURLを先に取っておく。閉じた時に取りに行くと、数秒かかる間に
+    /// watchOSにアプリを眠らされて、切り替えが終わらず止まってしまうため。
+    private func prefetchBackgroundAudio() {
+        backgroundAudioTask?.cancel()
+        guard let item = current, item.mode == .video, case .stream(let id) = item.source else { return }
+        if backgroundAudio?.itemId == item.id { return }
+        backgroundAudioTask = Task { [weak self] in
+            guard let self else { return }
+            for _ in 0..<30 {  // サーバーで準備が要る時は少し待つ
+                guard !Task.isCancelled, self.current?.id == item.id else { return }
+                switch try? await self.api.streamState(id, mode: .audio) {
+                case .ready(let url):
+                    self.backgroundAudio = (item.id, url)
+                    return
+                case .preparing(_, let retryAfter):
+                    try? await Task.sleep(for: .seconds(retryAfter))
+                case nil:
+                    return
+                }
+            }
+        }
+    }
+
     /// アプリを閉じた: 動画は同じ位置から音声だけに切り替えて鳴らし続ける(イヤホン時のみ)
     func enterBackground() {
-        guard !inBackground, longFormActive, phase == .playing, current?.mode == .video else { return }
+        guard !inBackground, longFormActive, phase == .playing, let item = current, item.mode == .video
+        else { return }
         inBackground = true
+        if let audio = backgroundAudio, audio.itemId == item.id {
+            // 音声版のURLは取ってあるので、通信を待たずにその場で切り替える
+            switchNow(to: audio.url)
+            return
+        }
+        // 間に合わなかった時: 今のファイルの映像だけ止めて音を鳴らし続けつつ、音声版を取りに行く
+        currentPlayerItem?.tracks.forEach { track in
+            if track.assetTrack?.mediaType == .video { track.isEnabled = false }
+        }
+        avPlayer.play()
         switchCurrentMode()
+    }
+
+    /// 取ってあるURLへ、同じ位置からすぐ切り替える(通信の待ちなし)
+    private func switchNow(to url: URL) {
+        prepareTask?.cancel()
+        if let old = preloaded {
+            avPlayer.remove(old.item)
+            preloaded = nil
+        }
+        let position = elapsed
+        let playerItem = AVPlayerItem(url: url)
+        avPlayer.removeAllItems()
+        avPlayer.insert(playerItem, after: nil)
+        currentPlayerItem = playerItem
+        avPlayer.seek(to: CMTime(seconds: position, preferredTimescale: 600)) { _ in }
+        avPlayer.play()
+        prepareNext()
     }
 
     /// アプリを開いた: 音声に切り替えていた動画を、同じ位置から映像付きに戻す
