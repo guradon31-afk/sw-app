@@ -63,6 +63,8 @@ final class Player: ObservableObject {
     let avPlayer = AVQueuePlayer()
     private let api = APIClient.shared
     private var loadTask: Task<Void, Never>?
+    /// 読み込みごとの目印。古い読み込みの結果で、新しい再生の状態を上書きしないために使う。
+    private var loadToken = UUID()
     private var prepareTask: Task<Void, Never>?
     private var timeObserver: Any?
     private var notificationObservers: [NSObjectProtocol] = []
@@ -230,16 +232,22 @@ final class Player: ObservableObject {
         guard let item = current else { return }
         phase = .loading
         updateNowPlaying()
+        let token = UUID()
+        loadToken = token
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
                 let url = try await self.resolve(item, showProgress: true)
                 try Task.checkCancellation()
                 await self.activateAudioSession(for: item.mode)
+                guard self.loadToken == token else { return }
                 self.start(url)
-            } catch is CancellationError {
-                return
             } catch {
+                // 取り消し(別の動画を選んだ等)はエラーとして見せない
+                if Task.isCancelled || error is CancellationError
+                    || (error as? URLError)?.code == .cancelled || self.loadToken != token {
+                    return
+                }
                 self.phase = .failed(error.localizedDescription)
                 self.updateNowPlaying()
             }
@@ -260,7 +268,7 @@ final class Player: ObservableObject {
                 case .ready(let url):
                     return url
                 case .preparing(let progress, let retryAfter):
-                    if showProgress { phase = .preparing(progress) }
+                    if showProgress, !Task.isCancelled { phase = .preparing(progress) }
                     try await Task.sleep(for: .seconds(retryAfter))
                 }
             }
@@ -483,14 +491,18 @@ final class Player: ObservableObject {
     /// 再生中の1本を、今の形式(effectiveMode)で同じ位置から取り直す
     private func switchCurrentMode() {
         guard let item = current else { return }
+        // 読み込み中なら取り消さない(今の形式 effectiveMode で読み込みが続く)
+        guard phase == .playing || phase == .paused, currentPlayerItem != nil else { return }
         let position = elapsed
         let wasPlaying = phase == .playing
         prepareTask?.cancel()
         preloaded = nil
         loadTask?.cancel()
+        let token = UUID()
+        loadToken = token
         loadTask = Task { [weak self] in
             guard let self, let url = try? await self.resolve(item, showProgress: false),
-                  !Task.isCancelled, self.current?.id == item.id else { return }
+                  !Task.isCancelled, self.loadToken == token, self.current?.id == item.id else { return }
             let playerItem = AVPlayerItem(url: url)
             self.avPlayer.removeAllItems()
             self.avPlayer.insert(playerItem, after: nil)

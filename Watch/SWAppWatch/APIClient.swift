@@ -122,7 +122,7 @@ final class APIClient: Sendable {
             guard let http = resp as? HTTPURLResponse else { throw APIError.badStatus(0) }
             return (data, http)
         } catch let error as URLError {
-            resetRoute()
+            if error.code != .cancelled { resetRoute() }  // 取り消しは通信の不調ではない
             throw error
         }
     }
