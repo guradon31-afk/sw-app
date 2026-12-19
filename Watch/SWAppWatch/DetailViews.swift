@@ -20,7 +20,7 @@ struct VideoDetailView: View {
                         Thumbnail(path: detail.thumbnailUrl, height: 80)
                         Text(detail.title).font(.headline)
                         Text(detail.isLive == true ? "🔴 ライブ配信中" : formatDuration(detail.durationSec))
-                            .font(.caption2).foregroundStyle(detail.isLive == true ? .red : .secondary)
+                            .font(.footnote).foregroundStyle(detail.isLive == true ? .red : .secondary)
                     }
                     .listRowBackground(Color.clear)
 
@@ -50,7 +50,7 @@ struct VideoDetailView: View {
                         Label("プレイリストに追加", systemImage: "text.badge.plus")
                     }
                     if !detail.description.isEmpty {
-                        Text(detail.description).font(.caption2).foregroundStyle(.secondary)
+                        Text(detail.description).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
             } else if let error {
@@ -158,7 +158,7 @@ struct NowPlayingView: View {
                 .allowsHitTesting(false)
             if showControls {
                 VStack(spacing: 4) {
-                    Text(item.title).font(.caption2).lineLimit(1)
+                    Text(item.title).font(.footnote).lineLimit(2)
                     progress
                     controls
                 }
@@ -176,7 +176,7 @@ struct NowPlayingView: View {
     private func audioScreen(_ item: PlayItem) -> some View {
         VStack(spacing: 6) {
             status.frame(maxHeight: .infinity)
-            Text(item.title).font(.caption2).lineLimit(1)
+            Text(item.title).font(.body).lineLimit(3)
             progress
             controls
         }
@@ -209,19 +209,19 @@ struct NowPlayingView: View {
         switch player.phase {
         case .preparing(let progress):
             VStack {
-                Text("サーバーで準備中").font(.footnote)
+                Text("サーバーで準備中").font(.body)
                 ProgressView(value: progress)
-                Text("\(Int(progress * 100))%").font(.caption2).foregroundStyle(.secondary)
+                Text("\(Int(progress * 100))%").font(.footnote).foregroundStyle(.secondary)
             }
         case .loading:
             ProgressView()
         case .paused where player.autoplayMessage != nil:
             VStack {
                 ProgressView()
-                Text(player.autoplayMessage ?? "").font(.caption2).foregroundStyle(.secondary)
+                Text(player.autoplayMessage ?? "").font(.footnote).foregroundStyle(.secondary)
             }
         case .failed(let message):
-            Text(message).font(.footnote).multilineTextAlignment(.center)
+            Text(message).font(.body).multilineTextAlignment(.center)
         default:
             Image(systemName: "waveform").font(.system(size: 36))
                 .symbolEffect(.variableColor, isActive: player.phase == .playing)
@@ -255,10 +255,10 @@ struct NowPlayingMenu: View {
     var body: some View {
         if let item = player.current {
             List {
-                Text(item.title).font(.footnote).lineLimit(2)
+                Text(item.title).font(.headline).lineLimit(3)
                 Label(player.longFormActive ? "閉じても再生できます" : "閉じると止まります(イヤホン未使用)",
                       systemImage: player.longFormActive ? "checkmark.circle" : "exclamationmark.circle")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(.secondary)
                 if item.mode == .video {
                     Button { player.setMode(.audio) } label: { Label("音声のみにする", systemImage: "headphones") }
                 } else {

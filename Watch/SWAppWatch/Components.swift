@@ -49,9 +49,9 @@ struct ItemRow: View {
                 Image(systemName: icon).frame(width: 28)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.footnote).lineLimit(2)
+                Text(title).font(.body).lineLimit(3)
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
         }
