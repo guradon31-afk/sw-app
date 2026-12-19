@@ -397,7 +397,12 @@ struct BulkAddSheet: View {
             return
         }
         do {
-            let target = try await pid ?? APIClient.shared.createPlaylist(listName).pid
+            let target: String
+            if let pid {
+                target = pid
+            } else {
+                target = try await APIClient.shared.createPlaylist(listName).pid
+            }
             let added = try await APIClient.shared.addToPlaylistBulk(target, mode: mode, items: videos)
             if alsoDownload {
                 downloads.downloadAll(videos.map { ($0.id, $0.title, $0.durationSec) }, mode: mode)
