@@ -231,6 +231,22 @@ final class APIClient: Sendable {
                               URLQueryItem(name: "order", value: order)])
     }
 
+    // お気に入りの再生リスト
+    func favoriteListIds() async throws -> Set<String> {
+        struct R: Decodable { struct L: Decodable { let id: String }; let lists: [L] }
+        return Set(try await get(R.self, "/v1/favorite-lists").lists.map(\.id))
+    }
+
+    func addFavoriteList(id: String, name: String) async throws {
+        let (data, http) = try await request("/v1/favorite-lists", method: "POST", body: ["id": id, "name": name])
+        try check(data, http)
+    }
+
+    func removeFavoriteList(id: String) async throws {
+        let (data, http) = try await request("/v1/favorite-lists/\(encoded(id))", method: "DELETE")
+        try check(data, http)
+    }
+
     func video(_ id: String) async throws -> VideoDetail {
         try await get(VideoDetail.self, "/v1/video/\(encoded(id))")
     }

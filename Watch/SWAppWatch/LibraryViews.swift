@@ -100,6 +100,13 @@ struct DownloadsView: View {
 
     var body: some View {
         List {
+            if downloads.queuedCount > 0 {
+                HStack {
+                    Text("保存の順番待ち: \(downloads.queuedCount)本").font(.footnote)
+                    Spacer()
+                    Button("取り消す") { downloads.cancelQueue() }.font(.footnote)
+                }
+            }
             if let error = downloads.lastError {
                 Text(error).font(.footnote).foregroundStyle(.red)
             }

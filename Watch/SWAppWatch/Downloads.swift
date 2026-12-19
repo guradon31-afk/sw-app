@@ -52,15 +52,63 @@ final class Downloads: ObservableObject {
         guard active[key] == nil, item(videoId, mode) == nil else { return }
         active[key] = 0
         lastError = nil
-        Task {
-            do {
-                let libraryItem = try await saveOnServer(videoId: videoId, mode: mode, key: key)
-                try await fetch(libraryItem, key: key, title: title, durationSec: durationSec)
-            } catch {
-                lastError = "\(title): \(error.localizedDescription)"
-            }
-            active[key] = nil
+        Task { await perform(videoId: videoId, mode: mode, title: title, durationSec: durationSec) }
+    }
+
+    private func perform(videoId: String, mode: Mode, title: String, durationSec: Int?) async {
+        let key = Self.key(videoId, mode)
+        do {
+            let libraryItem = try await saveOnServer(videoId: videoId, mode: mode, key: key)
+            try await fetch(libraryItem, key: key, title: title, durationSec: durationSec)
+        } catch {
+            lastError = "\(title): \(error.localizedDescription)"
         }
+        active[key] = nil
+    }
+
+    // MARK: - まとめて保存(再生リストなど)
+
+    private struct Pending: Sendable {
+        let videoId: String
+        let mode: Mode
+        let title: String
+        let durationSec: Int?
+    }
+
+    private var pendingQueue: [Pending] = []
+    private var queueWorker: Task<Void, Never>?
+    /// まとめて保存の待ち件数
+    @Published private(set) var queuedCount = 0
+
+    /// まとめて保存する。サーバーと時計に負担をかけないよう、1本ずつ順番に処理する。
+    /// 保存済み・保存中のものは飛ばす。
+    func downloadAll(_ videos: [(videoId: String, title: String, durationSec: Int?)], mode: Mode) {
+        for v in videos {
+            let key = Self.key(v.videoId, mode)
+            if item(v.videoId, mode) != nil || active[key] != nil
+                || pendingQueue.contains(where: { $0.videoId == v.videoId && $0.mode == mode }) { continue }
+            pendingQueue.append(Pending(videoId: v.videoId, mode: mode, title: v.title, durationSec: v.durationSec))
+        }
+        queuedCount = pendingQueue.count
+        guard queueWorker == nil else { return }
+        queueWorker = Task {
+            while !pendingQueue.isEmpty {
+                let next = pendingQueue.removeFirst()
+                queuedCount = pendingQueue.count
+                let key = Self.key(next.videoId, next.mode)
+                guard item(next.videoId, next.mode) == nil, active[key] == nil else { continue }
+                active[key] = 0
+                await perform(videoId: next.videoId, mode: next.mode, title: next.title, durationSec: next.durationSec)
+            }
+            queuedCount = 0
+            queueWorker = nil
+        }
+    }
+
+    /// まとめて保存の待ちを取り消す(保存中の1本はそのまま終わらせる)
+    func cancelQueue() {
+        pendingQueue.removeAll()
+        queuedCount = 0
     }
 
     /// サーバーのライブラリに保存して、その項目を返す(保存済みならすぐ返る)。

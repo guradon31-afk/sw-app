@@ -111,6 +111,9 @@ struct ChannelView: View {
     @State private var tab = "videos"
     /// 再生リストの並び順: playlist / oldest / newest
     @State private var order = "playlist"
+    @State private var isFavorite: Bool?
+    @State private var askSaveAll = false
+    @State private var saveAllMessage: String?
     @State private var tabs: [String] = []
     /// nil: 未確認 / "local": このアプリで登録済み / "account": アカウント側で登録済み / "": 未登録
     @State private var subscription: String?
@@ -127,6 +130,18 @@ struct ChannelView: View {
                     }
                     if !items.isEmpty {
                         Button { playAll(from: 0) } label: { Label("全部再生", systemImage: "play.fill") }
+                    }
+                    if let isFavorite {
+                        Button { Task { await toggleFavorite(!isFavorite) } } label: {
+                            Label(isFavorite ? "お気に入り" : "お気に入りに追加",
+                                  systemImage: isFavorite ? "star.fill" : "star")
+                        }
+                    }
+                    Button { askSaveAll = true } label: {
+                        Label("全部Watchに保存", systemImage: "arrow.down.circle")
+                    }
+                    if let saveAllMessage {
+                        Text(saveAllMessage).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 if !isFeed, !isList, let subscription {
@@ -170,6 +185,17 @@ struct ChannelView: View {
             }
         }
         .navigationTitle(name ?? initialName ?? (isList ? "再生リスト" : "チャンネル"))
+        .confirmationDialog("この再生リストの動画を全部Watchに保存します", isPresented: $askSaveAll) {
+            Button("動画で保存") { Task { await saveAll(.video) } }
+            Button("音声で保存") { Task { await saveAll(.audio) } }
+        } message: {
+            Text("1本ずつ順番に保存します。本数が多いと時間と容量を使います。")
+        }
+        .task {
+            if isList, isFavorite == nil {
+                isFavorite = (try? await APIClient.shared.favoriteListIds())?.contains(channelId) ?? false
+            }
+        }
         .task {
             if items.isEmpty { await loadMore() }
             if !isFeed, subscription == nil { await loadSubscription() }
@@ -201,6 +227,37 @@ struct ChannelView: View {
                 Label("登録する", systemImage: "plus.circle")
             }
         }
+    }
+
+    private func toggleFavorite(_ on: Bool) async {
+        do {
+            if on {
+                try await APIClient.shared.addFavoriteList(id: channelId, name: name ?? initialName ?? channelId)
+            } else {
+                try await APIClient.shared.removeFavoriteList(id: channelId)
+            }
+            isFavorite = on
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// 再生リストの動画を(今の並び順で)全部取ってきて、Watchへまとめて保存する
+    private func saveAll(_ mode: Mode) async {
+        saveAllMessage = "一覧を読み込んでいます…"
+        var all: [SearchItem] = []
+        var page: Int? = 1
+        while let p = page, p <= 50 {
+            guard let result = try? await APIClient.shared.list(channelId, page: p, order: order) else { break }
+            all += result.items.filter { !$0.isChannel && !$0.isPlaylist && $0.isLive != true }
+            page = result.nextPage
+        }
+        guard !all.isEmpty else {
+            saveAllMessage = "保存できる動画がありませんでした"
+            return
+        }
+        downloads.downloadAll(all.map { ($0.id, $0.title, $0.durationSec) }, mode: mode)
+        saveAllMessage = "\(all.count)本を保存の順番待ちに入れました(進み具合は「Watch内」)"
     }
 
     /// 再生リストを、指定の位置から最後まで動画で続けて再生する
