@@ -129,6 +129,9 @@ struct NowPlayingView: View {
     @FocusState private var playerFocused: Bool
 
     private static let crownStep: Double = 5
+    private static let crownRange: Double = 120
+    /// クラウンの値を0に戻している最中(その変化はシークに数えない)
+    @State private var resettingCrown = false
 
     private var showsVideo: Bool {
         player.current?.mode == .video && (player.phase == .playing || player.phase == .paused)
@@ -140,10 +143,15 @@ struct NowPlayingView: View {
             playerPage
                 .focusable(true)
                 .focused($playerFocused)
-                .digitalCrownRotation($crown, from: -1_000_000, through: 1_000_000, by: 1,
-                                      sensitivity: .medium, isContinuous: true,
+                // 範囲を広く取ると目盛りの数だけ準備されて落ちるので、狭い範囲にして
+                // シークするたびに0へ戻す
+                .digitalCrownRotation($crown, from: -Self.crownRange, through: Self.crownRange, by: 1,
+                                      sensitivity: .medium, isContinuous: false,
                                       isHapticFeedbackEnabled: true)
-                .onChange(of: crown) { old, new in crownMoved(by: new - old) }
+                .onChange(of: crown) { old, new in
+                    if resettingCrown { resettingCrown = false; return }
+                    crownMoved(by: new - old)
+                }
                 .tag(0)
             NowPlayingMenu().tag(1)
         }
@@ -180,6 +188,7 @@ struct NowPlayingView: View {
             guard !Task.isCancelled, let target = crownTarget else { return }
             player.seek(to: target)
             crownTarget = nil
+            if crown != 0 { resettingCrown = true; crown = 0 }
             scheduleHide()
         }
     }
