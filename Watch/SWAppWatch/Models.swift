@@ -187,6 +187,10 @@ struct Playlist: Codable, Hashable, Sendable {
     let items: [PlaylistEntry]
 }
 
+struct WaveformResponse: Codable, Sendable {
+    let peaks: [Double]
+}
+
 struct APIErrorBody: Codable, Sendable {
     struct Inner: Codable, Sendable {
         let code: String

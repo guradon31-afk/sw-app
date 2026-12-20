@@ -60,6 +60,7 @@ final class Downloads: ObservableObject {
         do {
             let libraryItem = try await saveOnServer(videoId: videoId, mode: mode, key: key)
             try await fetch(libraryItem, key: key, title: title, durationSec: durationSec)
+            if mode == .audio { WaveformStore.shared.prefetch(videoId) }  // オフラインでも波形を出せるように
         } catch {
             lastError = "\(title): \(error.localizedDescription)"
         }

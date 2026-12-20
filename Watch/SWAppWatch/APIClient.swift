@@ -276,6 +276,12 @@ final class APIClient: Sendable {
         return .ready(try await mediaURL(path, query: query))
     }
 
+    /// 音声の波形(0〜1の山)。初回はサーバーで音声を全部読むので時間がかかる。
+    func waveform(_ id: String, bins: Int) async throws -> [Double] {
+        try await get(WaveformResponse.self, "/v1/waveform/\(encoded(id))",
+                      query: [URLQueryItem(name: "bins", value: String(bins))]).peaks
+    }
+
     func thumbnail(_ path: String) async throws -> Data {
         let (data, http) = try await request(path)
         try check(data, http)

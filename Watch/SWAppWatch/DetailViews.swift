@@ -114,27 +114,44 @@ struct VideoDetailView: View {
 }
 
 /// 再生中の画面。動画は画面いっぱいに映し、操作ボタンはタップで出し入れする。
-/// 音声は操作ボタンを大きく出す。
+/// 音声は波形を出し、なぞった位置へシークできる。どちらもデジタルクラウンでシークできる。
 struct NowPlayingView: View {
     @EnvironmentObject private var player: Player
+    @ObservedObject private var waveforms = WaveformStore.shared
     @State private var showControls = true
     @State private var hideTask: Task<Void, Never>?
+    @State private var page = 0
+    /// デジタルクラウンの回転量(1目盛り = crownStep 秒)
+    @State private var crown: Double = 0
+    /// クラウンで動かしている途中の行き先(秒)。回し終わってから一度だけシークする。
+    @State private var crownTarget: Double?
+    @State private var crownTask: Task<Void, Never>?
+    @FocusState private var playerFocused: Bool
+
+    private static let crownStep: Double = 5
 
     private var showsVideo: Bool {
         player.current?.mode == .video && (player.phase == .playing || player.phase == .paused)
     }
 
-    @State private var page = 0
-
     var body: some View {
-        // 上にスワイプ(またはデジタルクラウン)でメニューのページ
+        // 上にスワイプでメニューのページ(デジタルクラウンはシークに使う)
         TabView(selection: $page) {
-            playerPage.tag(0)
+            playerPage
+                .focusable(true)
+                .focused($playerFocused)
+                .digitalCrownRotation($crown, from: -1_000_000, through: 1_000_000, by: 1,
+                                      sensitivity: .medium, isContinuous: true,
+                                      isHapticFeedbackEnabled: true)
+                .onChange(of: crown) { old, new in crownMoved(by: new - old) }
+                .tag(0)
             NowPlayingMenu().tag(1)
         }
         .tabViewStyle(.verticalPage)
         .navigationTitle(player.queue.count > 1 ? "\(player.index + 1)/\(player.queue.count)" : "")
         .toolbar(page == 0 && showsVideo && !showControls ? .hidden : .automatic, for: .navigationBar)
+        .onAppear { playerFocused = true }
+        .onChange(of: page) { _, new in if new == 0 { playerFocused = true } }
     }
 
     @ViewBuilder
@@ -150,6 +167,25 @@ struct NowPlayingView: View {
         }
     }
 
+    // MARK: - デジタルクラウンでシーク
+
+    private func crownMoved(by delta: Double) {
+        guard player.duration > 0, delta != 0 else { return }
+        let base = crownTarget ?? player.elapsed
+        crownTarget = min(max(base + delta * Self.crownStep, 0), player.duration)
+        if showsVideo, !showControls { withAnimation { showControls = true } }
+        crownTask?.cancel()
+        crownTask = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, let target = crownTarget else { return }
+            player.seek(to: target)
+            crownTarget = nil
+            scheduleHide()
+        }
+    }
+
+    // MARK: - 画面
+
     private func videoScreen(_ item: PlayItem) -> some View {
         ZStack(alignment: .bottom) {
             Color.black.ignoresSafeArea()
@@ -157,13 +193,13 @@ struct NowPlayingView: View {
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
             if showControls {
-                VStack(spacing: 4) {
-                    Text(item.title).font(.footnote).lineLimit(2)
+                VStack(spacing: 2) {
+                    Text(item.title).font(.footnote).lineLimit(1)
                     progress
                     controls
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 3)
                 .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
                 .transition(.opacity)
             }
@@ -174,19 +210,44 @@ struct NowPlayingView: View {
     }
 
     private func audioScreen(_ item: PlayItem) -> some View {
-        VStack(spacing: 6) {
-            status.frame(maxHeight: .infinity)
-            Text(item.title).font(.body).lineLimit(3)
-            progress
+        VStack(spacing: 2) {
+            Text(item.title).font(.footnote).lineLimit(2)
+            if isReady {
+                WaveformSeekBar(peaks: item.videoId.flatMap { waveforms.peaks(for: $0) },
+                                elapsed: crownTarget ?? player.elapsed,
+                                duration: player.duration) { player.seek(to: $0) }
+                    .frame(maxHeight: .infinity)
+                timeRow
+            } else {
+                status.frame(maxHeight: .infinity)
+            }
             controls
         }
     }
 
+    private var isReady: Bool {
+        (player.phase == .playing || player.phase == .paused) && player.autoplayMessage == nil
+    }
+
+    /// 動画用: 細いバーと時間
     @ViewBuilder
     private var progress: some View {
         if player.duration > 0 {
-            ProgressView(value: min(player.elapsed, player.duration), total: player.duration)
+            VStack(spacing: 0) {
+                ProgressView(value: min(crownTarget ?? player.elapsed, player.duration), total: player.duration)
+                timeRow
+            }
         }
+    }
+
+    private var timeRow: some View {
+        HStack {
+            Text(formatTime(crownTarget ?? player.elapsed))
+                .foregroundStyle(crownTarget == nil ? Color.secondary : Color.accentColor)
+            Spacer()
+            Text(formatTime(player.duration)).foregroundStyle(.secondary)
+        }
+        .font(.caption2.monospacedDigit())
     }
 
     private func toggleControls() {
@@ -199,7 +260,7 @@ struct NowPlayingView: View {
         hideTask?.cancel()
         hideTask = Task {
             try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled, player.phase == .playing else { return }
+            guard !Task.isCancelled, player.phase == .playing, crownTarget == nil else { return }
             withAnimation { showControls = false }
         }
     }
@@ -228,20 +289,34 @@ struct NowPlayingView: View {
         }
     }
 
+    /// 15秒戻る・再生/一時停止・30秒進むを大きく、前/次は端に小さく置いて押し間違えないようにする
     private var controls: some View {
-        HStack {
-            Button { player.previous(); scheduleHide() } label: { Image(systemName: "backward.fill") }
-            Button { player.skip(-15); scheduleHide() } label: { Image(systemName: "gobackward.15") }
-            Button { player.togglePlayPause(); scheduleHide() } label: {
-                Image(systemName: player.phase == .playing ? "pause.fill" : "play.fill")
+        HStack(spacing: 0) {
+            Button { player.previous(); scheduleHide() } label: {
+                Image(systemName: "backward.end.fill").font(.caption2)
+                    .frame(width: 22, height: 40)
             }
-            Button { player.skip(30); scheduleHide() } label: { Image(systemName: "goforward.30") }
-            Button { player.next(); scheduleHide() } label: { Image(systemName: "forward.fill") }
-                .disabled(!player.canGoNext)
-
+            .foregroundStyle(.secondary)
+            bigButton("gobackward.15") { player.skip(-15) }
+            bigButton(player.phase == .playing ? "pause.fill" : "play.fill") { player.togglePlayPause() }
+            bigButton("goforward.30") { player.skip(30) }
+            Button { player.next(); scheduleHide() } label: {
+                Image(systemName: "forward.end.fill").font(.caption2)
+                    .frame(width: 22, height: 40)
+            }
+            .foregroundStyle(.secondary)
+            .disabled(!player.canGoNext)
         }
         .buttonStyle(.plain)
-        .font(.footnote)
+    }
+
+    private func bigButton(_ symbol: String, action: @escaping () -> Void) -> some View {
+        Button { action(); scheduleHide() } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 24, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .contentShape(Rectangle())
+        }
     }
 }
 

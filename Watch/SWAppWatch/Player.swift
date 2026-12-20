@@ -243,8 +243,16 @@ final class Player: ObservableObject {
     }
 
     func skip(_ seconds: Double) {
-        let target = max(0, elapsed + seconds)
+        seek(to: elapsed + seconds)
+    }
+
+    /// 指定した秒へ移動する(波形のタッチ・デジタルクラウンから)
+    func seek(to seconds: Double) {
+        var target = max(0, seconds)
+        if duration > 0 { target = min(target, max(0, duration - 1)) }
+        elapsed = target  // 表示をすぐ追従させる
         avPlayer.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+        updateNowPlaying()
     }
 
     func stop() {
