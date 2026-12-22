@@ -27,14 +27,60 @@ final class Downloads: ObservableObject {
     private let indexURL: URL
 
     private init() {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        dir = base.appendingPathComponent("downloads", isDirectory: true)
-        indexURL = dir.appendingPathComponent("index.json")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fm = FileManager.default
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let appDir = base.appendingPathComponent("downloads", isDirectory: true)
+        // 一覧(index.json)はアプリの中に置く
+        indexURL = appDir.appendingPathComponent("index.json")
+        try? fm.createDirectory(at: appDir, withIntermediateDirectories: true)
+        #if os(iOS)
+        // iPhone: 動画そのものは「書類」に置き、ファイルアプリ(このiPhone内 → アプリ名)から見えるようにする
+        dir = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        #else
+        dir = appDir
+        #endif
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: indexURL),
            let saved = try? JSONDecoder().decode([DownloadedItem].self, from: data) {
-            items = saved.filter { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0.filename).path) }
+            #if os(iOS)
+            items = saved.compactMap { Self.migrate($0, from: appDir, to: dir) }
+            persist()
+            #else
+            items = saved.filter { fm.fileExists(atPath: dir.appendingPathComponent($0.filename).path) }
+            #endif
         }
+    }
+
+    #if os(iOS)
+    /// 以前のアプリ内の保存場所から「書類」へ、タイトルの付いた名前で移す。ファイルが無ければ一覧から外す。
+    private static func migrate(_ item: DownloadedItem, from old: URL, to dir: URL) -> DownloadedItem? {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: dir.appendingPathComponent(item.filename).path) { return item }
+        let src = old.appendingPathComponent(item.filename)
+        guard fm.fileExists(atPath: src.path) else { return nil }
+        let name = uniqueFilename(title: item.title, ext: src.pathExtension, in: dir)
+        guard (try? fm.moveItem(at: src, to: dir.appendingPathComponent(name))) != nil else { return nil }
+        return DownloadedItem(id: item.id, videoId: item.videoId, mode: item.mode, title: item.title,
+                              durationSec: item.durationSec, filename: name, sizeBytes: item.sizeBytes,
+                              savedAt: item.savedAt)
+    }
+    #endif
+
+    /// タイトルからファイル名を作る(使えない文字を置き換え、同じ名前があれば番号を付ける)
+    private static func uniqueFilename(title: String, ext: String, in dir: URL) -> String {
+        var stem = title.replacingOccurrences(of: "/", with: "／")
+            .replacingOccurrences(of: ":", with: "：")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if stem.hasPrefix(".") { stem = "_" + stem }
+        if stem.isEmpty { stem = "動画" }
+        stem = String(stem.prefix(80))
+        var name = "\(stem).\(ext)"
+        var n = 2
+        while FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path) {
+            name = "\(stem) (\(n)).\(ext)"
+            n += 1
+        }
+        return name
     }
 
     static func key(_ videoId: String, _ mode: Mode) -> String { "\(videoId):\(mode.rawValue)" }
@@ -143,7 +189,11 @@ final class Downloads: ObservableObject {
             throw APIClient.APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
         }
         let ext = libraryItem.mode == .audio ? "m4a" : "mp4"
+        #if os(iOS)
+        let filename = Self.uniqueFilename(title: title, ext: ext, in: dir)  // ファイルアプリで分かる名前
+        #else
         let filename = "\(UUID().uuidString).\(ext)"
+        #endif
         let dest = dir.appendingPathComponent(filename)
         try FileManager.default.moveItem(at: tmp, to: dest)
         let size = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int) ?? libraryItem.sizeBytes
