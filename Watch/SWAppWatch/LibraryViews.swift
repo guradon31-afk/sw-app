@@ -32,7 +32,7 @@ struct LibraryView: View {
                                 downloads.download(videoId: item.id, mode: item.mode, title: item.title,
                                                    durationSec: item.durationSec)
                             } label: {
-                                Label("Watchに保存", systemImage: "arrow.down.circle")
+                                Label("\(deviceName)に保存", systemImage: "arrow.down.circle")
                             }
                         }
                     }
@@ -44,7 +44,7 @@ struct LibraryView: View {
             get: { selected != nil }, set: { if !$0 { selected = nil } }), presenting: selected) { item in
             Button("再生") { play(item) }
             if downloads.item(item.id, item.mode) == nil {
-                Button("Watchに保存") {
+                Button("\(deviceName)に保存") {
                     downloads.download(videoId: item.id, mode: item.mode, title: item.title,
                                        durationSec: item.durationSec)
                 }
@@ -56,7 +56,7 @@ struct LibraryView: View {
             get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { item in
             Button("削除する", role: .destructive) { Task { await delete(item) } }
         } message: { item in
-            Text("「\(item.title)」を削除します。Watch内に保存した分は残ります。")
+            Text("「\(item.title)」を削除します。\(deviceName)内に保存した分は残ります。")
         }
         .sheet(item: $playlistTarget) { item in
             PlaylistPicker(videoId: item.id, modes: [item.mode])
@@ -117,7 +117,7 @@ struct DownloadsView: View {
                 }
             }
             if downloads.items.isEmpty && downloads.active.isEmpty {
-                Text("Watchに保存したものはありません").font(.footnote).foregroundStyle(.secondary)
+                Text("\(deviceName)に保存したものはありません").font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(Array(downloads.items.enumerated()), id: \.element.id) { offset, item in
                 Button { selected = item } label: {
@@ -134,14 +134,14 @@ struct DownloadsView: View {
                 Text("合計 \(formatSize(downloads.totalBytes))").font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .navigationTitle("Watch内")
+        .navigationTitle("\(deviceName)内")
         .confirmationDialog(selected?.title ?? "", isPresented: Binding(
             get: { selected != nil }, set: { if !$0 { selected = nil } }), presenting: selected) { item in
             Button("ここから続けて再生") {
                 if let offset = downloads.items.firstIndex(of: item) { playAll(from: offset) }
             }
             Button("プレイリストに追加") { playlistTarget = item }
-            Button("Watchから削除", role: .destructive) { downloads.delete(item) }
+            Button("\(deviceName)から削除", role: .destructive) { downloads.delete(item) }
         }
         .sheet(item: $playlistTarget) { item in
             PlaylistPicker(videoId: item.videoId, modes: [item.mode])

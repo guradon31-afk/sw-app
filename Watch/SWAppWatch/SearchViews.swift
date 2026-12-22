@@ -164,7 +164,7 @@ struct ChannelView: View {
                         }
                     }
                     Button { askSaveAll = true } label: {
-                        Label("全部Watchに保存", systemImage: "arrow.down.circle")
+                        Label("全部\(deviceName)に保存", systemImage: "arrow.down.circle")
                     }
                     Button { showBulkAdd = true } label: {
                         Label("プレイリストに丸ごと追加", systemImage: "text.badge.plus")
@@ -218,7 +218,7 @@ struct ChannelView: View {
         .sheet(isPresented: $showBulkAdd) {
             BulkAddSheet(listName: name ?? initialName ?? "再生リスト", loadAll: { await allVideos() })
         }
-        .confirmationDialog("この再生リストの動画を全部Watchに保存します", isPresented: $askSaveAll) {
+        .confirmationDialog("この再生リストの動画を全部\(deviceName)に保存します", isPresented: $askSaveAll) {
             Button("動画で保存") { Task { await saveAll(.video) } }
             Button("音声で保存") { Task { await saveAll(.audio) } }
         } message: {
@@ -297,7 +297,7 @@ struct ChannelView: View {
             return
         }
         downloads.downloadAll(all.map { ($0.id, $0.title, $0.durationSec) }, mode: mode)
-        saveAllMessage = "\(all.count)本を保存の順番待ちに入れました(進み具合は「Watch内」)"
+        saveAllMessage = "\(all.count)本を保存の順番待ちに入れました(進み具合は「\(deviceName)内」)"
     }
 
     /// 前回最後に再生した動画から続けて再生する(まだ読み込んでいない所にあれば全部読み込んで探す)
@@ -400,7 +400,7 @@ struct BulkAddSheet: View {
                 Text("動画").tag(Mode.video)
                 Text("音声").tag(Mode.audio)
             }
-            Toggle("Watchにも保存", isOn: $alsoDownload)
+            Toggle("\(deviceName)にも保存", isOn: $alsoDownload)
             if let message { Text(message).font(.footnote) }
             if working { ProgressView() }
             Button { Task { await add(to: nil) } } label: {
@@ -434,7 +434,7 @@ struct BulkAddSheet: View {
             if alsoDownload {
                 downloads.downloadAll(videos.map { ($0.id, $0.title, $0.durationSec) }, mode: mode)
             }
-            message = "\(added)本を追加しました" + (alsoDownload ? "(Watchへの保存も開始)" : "")
+            message = "\(added)本を追加しました" + (alsoDownload ? "(\(deviceName)への保存も開始)" : "")
             try? await Task.sleep(for: .seconds(1.5))
             dismiss()
         } catch {

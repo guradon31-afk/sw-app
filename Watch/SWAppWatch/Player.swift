@@ -468,6 +468,17 @@ final class Player: ObservableObject {
         // 長時間再生の音声として開始すると、アプリを閉じても鳴り続けられる(出力はBluetoothイヤホン)。
         // 開始前は出力先が決まっておらずイヤホンの有無を判定できないため、動画でも試す
         // (イヤホンが無ければ出力先を選ぶ画面が出て、閉じるとスピーカーで再生する)。
+        #if !os(watchOS)
+        // iPhone: 普通の再生用セッションで、閉じても音は鳴り続けられる(UIBackgroundModes: audio)
+        do {
+            try session.setCategory(.playback, mode: .moviePlayback)
+            try session.setActive(true)
+            longFormActive = true
+        } catch {
+            print("[audio] activate failed: \(error)")
+        }
+        return
+        #else
         let wantsBackground = UserDefaults.standard.object(forKey: "backgroundPlayback") as? Bool ?? true
         if mode == .audio || wantsBackground {
             do {
@@ -490,6 +501,7 @@ final class Player: ObservableObject {
         } catch {
             print("[audio] default activate failed: \(error)")
         }
+        #endif
     }
 
     // MARK: - 予期しない一時停止
@@ -501,6 +513,9 @@ final class Player: ObservableObject {
     /// 自分で止める時は先に phase を .paused にしているので、ここには来ない。
     private func handleRateChange() {
         DebugLog.shared.add("rate=\(avPlayer.rate) phase=\(phase) active=\(sceneActive) longForm=\(longFormActive) status=\(avPlayer.timeControlStatus.rawValue)")
+        #if !os(watchOS)
+        return  // iPhoneは勝手に止められないので、止まったのは利用者かイヤホンを外した時。再開しない
+        #endif
         // 文字盤に戻ると、watchOSは動画の再生を一度止める(▶を押せば続きが流れる)。
         // こちらは再生中のつもりなのに、画面から離れた時に止められたら、自分で再生し直す。
         guard avPlayer.rate == 0, phase == .playing, !sceneActive, !interrupted, longFormActive,

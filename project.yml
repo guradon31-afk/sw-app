@@ -16,6 +16,11 @@ targets:
     platform: iOS
     sources:
       - path: iOS/SWApp
+      # 画面・再生・保存のコードはWatch版と共有する(Watch専用の部分は #if os(watchOS) で分けてある)
+      - path: Watch/SWAppWatch
+        excludes:
+          - Info.plist
+          - Assets.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ${APP_BUNDLE_ID}

@@ -1,5 +1,6 @@
 import SwiftUI
 
+#if os(watchOS)
 @main
 struct SWAppWatchApp: App {
     @StateObject private var player = Player.shared
@@ -23,6 +24,7 @@ struct SWAppWatchApp: App {
         }
     }
 }
+#endif
 
 /// 画面の行き先。画面遷移はすべてここに集め、ホームのNavigationStackで一括して扱う
 /// (画面ごとに遷移の仕組みを混ぜると、watchOSで戻されてしまう不具合が出たため)。
@@ -86,7 +88,7 @@ struct HomeView: View {
                 NavigationLink(value: Route.search) { Label("検索", systemImage: "magnifyingglass") }
                 NavigationLink(value: Route.library) { Label("ライブラリ", systemImage: "tray.full") }
                 NavigationLink(value: Route.playlists) { Label("プレイリスト", systemImage: "music.note.list") }
-                NavigationLink(value: Route.downloads) { Label("Watch内", systemImage: "applewatch") }
+                NavigationLink(value: Route.downloads) { Label("\(deviceName)内", systemImage: deviceIcon) }
                 NavigationLink(value: Route.settings) { Label("設定", systemImage: "gearshape") }
                 if !feeds.isEmpty {
                     Section("アカウント") {
@@ -137,9 +139,11 @@ struct SettingsView: View {
             }
             Text("最後まで再生したら、選んだものから次の動画を自動で再生します。")
                 .font(.footnote).foregroundStyle(.secondary)
+            #if os(watchOS)
             Toggle("閉じても再生(イヤホン)", isOn: $backgroundPlayback)
             Text("動画もイヤホンで再生し、アプリを閉じたら音声だけで続けます。イヤホンが無い時は出力先を選ぶ画面が出ます。")
                 .font(.footnote).foregroundStyle(.secondary)
+            #endif
         }
         .navigationTitle("設定")
     }

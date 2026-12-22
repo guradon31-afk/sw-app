@@ -209,3 +209,13 @@ func formatDuration(_ seconds: Int?) -> String {
 func formatSize(_ bytes: Int) -> String {
     ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
 }
+
+
+/// 画面に出す端末名(このアプリはWatchとiPhoneで同じコードを使う)
+#if os(watchOS)
+let deviceName = "Watch"
+let deviceIcon = "applewatch"
+#else
+let deviceName = "iPhone"
+let deviceIcon = "iphone"
+#endif

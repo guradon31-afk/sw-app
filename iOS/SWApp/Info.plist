@@ -22,6 +22,21 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>ServerBaseURL</key>
+	<string>$(SERVER_BASE_URL)</string>
+	<key>ServerFallbackURL</key>
+	<string>$(SERVER_FALLBACK_URL)</string>
+	<key>ServerToken</key>
+	<string>$(SERVER_TOKEN)</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchScreen</key>

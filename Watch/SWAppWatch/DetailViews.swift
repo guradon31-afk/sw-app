@@ -42,7 +42,7 @@ struct VideoDetailView: View {
                         }
                     }
                     if detail.isLive != true {  // ライブは保存できない
-                        Section("Watchに保存") {
+                        Section("\(deviceName)に保存") {
                             ForEach(modes(detail)) { mode in downloadRow(detail, mode) }
                         }
                     }
@@ -129,6 +129,15 @@ struct NowPlayingView: View {
     @FocusState private var playerFocused: Bool
 
     private static let crownStep: Double = 5
+    #if os(watchOS)
+    private static let bigButtonSize: CGFloat = 24
+    private static let edgeFont: Font = .caption2
+    private static let edgeWidth: CGFloat = 22
+    #else
+    private static let bigButtonSize: CGFloat = 34
+    private static let edgeFont: Font = .title3
+    private static let edgeWidth: CGFloat = 48
+    #endif
     private static let crownRange: Double = 120
     /// クラウンの値を0に戻している最中(その変化はシークに数えない)
     @State private var resettingCrown = false
@@ -138,6 +147,55 @@ struct NowPlayingView: View {
     }
 
     var body: some View {
+        #if os(watchOS)
+        watchBody
+        #else
+        phoneBody
+        #endif
+    }
+
+    #if !os(watchOS)
+    /// iPhone: 上に映像(音声は波形)と操作、下にメニュー
+    private var phoneBody: some View {
+        VStack(spacing: 0) {
+            if let item = player.current {
+                VStack(spacing: 10) {
+                    if showsVideo {
+                        VideoPlayer(player: player.avPlayer)
+                            .aspectRatio(16 / 9, contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    } else if isReady {
+                        WaveformSeekBar(peaks: item.videoId.flatMap { waveforms.peaks(for: $0) },
+                                        elapsed: player.elapsed, duration: player.duration) { player.seek(to: $0) }
+                            .frame(height: 140)
+                    } else {
+                        status.frame(height: 160)
+                    }
+                    Text(item.title).font(.headline).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                    if showsVideo, player.duration > 0 {
+                        // 映像の時は平らなバー(なぞってシーク)
+                        WaveformSeekBar(peaks: nil, elapsed: player.elapsed, duration: player.duration) {
+                            player.seek(to: $0)
+                        }
+                        .frame(height: 28)
+                    }
+                    if isReady { timeRow }
+                    controls
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                NowPlayingMenu()
+            } else {
+                Text("再生していません").foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle(player.queue.count > 1 ? "\(player.index + 1)/\(player.queue.count)" : "")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+    #endif
+
+    #if os(watchOS)
+    private var watchBody: some View {
         // 上にスワイプでメニューのページ(デジタルクラウンはシークに使う)
         TabView(selection: $page) {
             playerPage
@@ -161,6 +219,7 @@ struct NowPlayingView: View {
         .onAppear { playerFocused = true }
         .onChange(of: page) { _, new in if new == 0 { playerFocused = true } }
     }
+    #endif
 
     @ViewBuilder
     private var playerPage: some View {
@@ -302,16 +361,16 @@ struct NowPlayingView: View {
     private var controls: some View {
         HStack(spacing: 0) {
             Button { player.previous(); scheduleHide() } label: {
-                Image(systemName: "backward.end.fill").font(.caption2)
-                    .frame(width: 22, height: 40)
+                Image(systemName: "backward.end.fill").font(Self.edgeFont)
+                    .frame(width: Self.edgeWidth, height: 40)
             }
             .foregroundStyle(.secondary)
             bigButton("gobackward.15") { player.skip(-15) }
             bigButton(player.phase == .playing ? "pause.fill" : "play.fill") { player.togglePlayPause() }
             bigButton("goforward.30") { player.skip(30) }
             Button { player.next(); scheduleHide() } label: {
-                Image(systemName: "forward.end.fill").font(.caption2)
-                    .frame(width: 22, height: 40)
+                Image(systemName: "forward.end.fill").font(Self.edgeFont)
+                    .frame(width: Self.edgeWidth, height: 40)
             }
             .foregroundStyle(.secondary)
             .disabled(!player.canGoNext)
@@ -322,7 +381,7 @@ struct NowPlayingView: View {
     private func bigButton(_ symbol: String, action: @escaping () -> Void) -> some View {
         Button { action(); scheduleHide() } label: {
             Image(systemName: symbol)
-                .font(.system(size: 24, weight: .semibold))
+                .font(.system(size: Self.bigButtonSize, weight: .semibold))
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .contentShape(Rectangle())
         }
@@ -391,10 +450,10 @@ struct NowPlayingMenu: View {
     private func downloadRow(_ item: PlayItem, videoId: String) -> some View {
         let label = item.mode == .video ? "動画" : "音声"
         if downloads.item(videoId, item.mode) != nil {
-            Label("Watchに保存済み(\(label))", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+            Label("\(deviceName)に保存済み(\(label))", systemImage: "checkmark.circle").foregroundStyle(.secondary)
         } else if let progress = downloads.active[Downloads.key(videoId, item.mode)] {
             VStack(alignment: .leading) {
-                Text("Watchに保存中(\(label))").font(.footnote)
+                Text("\(deviceName)に保存中(\(label))").font(.footnote)
                 ProgressView(value: progress)
             }
         } else {
@@ -402,7 +461,7 @@ struct NowPlayingMenu: View {
                 downloads.download(videoId: videoId, mode: item.mode, title: item.title,
                                    durationSec: item.durationSec)
             } label: {
-                Label("Watchにダウンロード(\(label))", systemImage: "arrow.down.circle")
+                Label("\(deviceName)にダウンロード(\(label))", systemImage: "arrow.down.circle")
             }
         }
     }

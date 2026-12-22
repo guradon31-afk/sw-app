@@ -266,7 +266,10 @@ final class APIClient: Sendable {
     /// 再生できるか確かめる。先頭1バイトだけ取り、202(準備中)ならその進捗を返す。
     func streamState(_ id: String, mode: Mode) async throws -> StreamState {
         let path = "/v1/stream/\(encoded(id))"
-        let query = [URLQueryItem(name: "mode", value: mode.rawValue)]
+        var query = [URLQueryItem(name: "mode", value: mode.rawValue)]
+        #if !os(watchOS)
+        if mode == .video { query.append(URLQueryItem(name: "max_height", value: "720")) }  // iPhoneは画面が大きい
+        #endif
         let (data, http) = try await request(path, query: query, extraHeaders: ["Range": "bytes=0-0"])
         if http.statusCode == 202 {
             let p = try decoder.decode(PreparingResponse.self, from: data)
