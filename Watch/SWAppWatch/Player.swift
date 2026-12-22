@@ -81,6 +81,8 @@ final class Player: ObservableObject {
     var sceneInactive = false
     /// 画面が前面(アクティブ)か。前面でない間は映像の表示を外す(つないだままだとwatchOSに止められる)
     @Published var sceneActive = true
+    /// iPhoneで小窓再生(ピクチャ・イン・ピクチャ)中か
+    @Published var pipActive = false
     /// 動画を再生中に、音声版のURLを先に取っておく(アプリを閉じた瞬間に通信なしで切り替えるため)
     private var backgroundAudio: (itemId: UUID, url: URL)?
     private var backgroundAudioTask: Task<Void, Never>?

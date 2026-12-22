@@ -65,6 +65,24 @@ struct HomeView: View {
     @State private var feeds: [FeedInfo] = []
     @State private var recommended: [SearchItem] = []
 
+    #if os(watchOS)
+    private static let recommendedCount = 8
+    #else
+    private static let recommendedCount = 20
+    #endif
+
+    /// 一覧とおすすめを読み込む。失敗したら少し待って数回やり直す(起動直後は接続先の確認中のことがある)。
+    private func loadHome() async {
+        for attempt in 0..<3 {
+            if attempt > 0 { try? await Task.sleep(for: .seconds(2)) }
+            if feeds.isEmpty, let loaded = try? await APIClient.shared.feeds() { feeds = loaded }
+            if let reco = try? await APIClient.shared.feed("local:recommended", page: 1) {
+                recommended = reco.items
+            }
+            if !recommended.isEmpty { return }
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $router.path) {
             List {
@@ -75,7 +93,7 @@ struct HomeView: View {
                 }
                 if !recommended.isEmpty {
                     Section("おすすめ") {
-                        ForEach(recommended.prefix(8)) { item in
+                        ForEach(recommended.prefix(Self.recommendedCount)) { item in
                             PlayVideoRow(item: item,
                                          subtitle: joined(item.isLive == true ? "🔴LIVE" : nil,
                                                           formatDuration(item.durationSec), item.channel))
@@ -102,11 +120,15 @@ struct HomeView: View {
             }
             .task(id: router.path.isEmpty) {
                 guard router.path.isEmpty else { return }
-                if let loaded = try? await APIClient.shared.feeds() { feeds = loaded }
-                if let reco = try? await APIClient.shared.feed("local:recommended", page: 1) {
-                    recommended = reco.items
-                }
+                await loadHome()
             }
+            .refreshable { await loadHome() }
+            #if os(iOS)
+            .safeAreaInset(edge: .bottom) {
+                if router.path.last != .nowPlaying { MiniPlayerBar() }
+            }
+            .onAppear { PiPHost.shared.onRestore = { [weak router] in router?.go(.nowPlaying) } }
+            #endif
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .search: SearchView()

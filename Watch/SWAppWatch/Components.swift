@@ -18,7 +18,11 @@ final class ThumbnailCache {
 
 struct Thumbnail: View {
     let path: String
+    #if os(watchOS)
     var height: CGFloat = 44
+    #else
+    var height: CGFloat = 64
+    #endif
     @State private var image: UIImage?
 
     var body: some View {

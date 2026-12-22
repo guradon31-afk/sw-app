@@ -161,7 +161,7 @@ struct NowPlayingView: View {
             if let item = player.current {
                 VStack(spacing: 10) {
                     if showsVideo {
-                        VideoPlayer(player: player.avPlayer)
+                        PiPVideoView()  // 小窓再生ができる映像
                             .aspectRatio(16 / 9, contentMode: .fit)
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                     } else if isReady {
