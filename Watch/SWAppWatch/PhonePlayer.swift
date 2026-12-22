@@ -36,10 +36,9 @@ final class PiPHost: NSObject, AVPlayerViewControllerDelegate {
         _ playerViewController: AVPlayerViewController,
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
     ) {
-        Task { @MainActor in
-            self.onRestore?()
-            completionHandler(true)
-        }
+        // 呼ばれるのはメインスレッド。完了の知らせはその場で返す
+        MainActor.assumeIsolated { self.onRestore?() }
+        completionHandler(true)
     }
 }
 
