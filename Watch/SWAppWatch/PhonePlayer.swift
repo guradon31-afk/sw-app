@@ -57,7 +57,30 @@ struct PiPVideoView: UIViewControllerRepresentable {
     }
 }
 
-/// 再生画面以外で下に出す、小さな再生バー(タップで再生画面へ)
+/// 映像だけを映す小さな表示(ミニプレイヤー用)。再生画面のコントローラーとは別に、
+/// 同じ AVPlayer に映像の層をもう1枚つなぐ(1つの AVPlayer は複数の層に映せる)。
+struct PlayerLayerView: UIViewRepresentable {
+    final class LayerView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    func makeUIView(context: Context) -> LayerView {
+        let view = LayerView()
+        view.backgroundColor = .black
+        view.playerLayer.videoGravity = .resizeAspect
+        view.playerLayer.player = Player.shared.avPlayer
+        return view
+    }
+
+    func updateUIView(_ view: LayerView, context: Context) {}
+
+    static func dismantleUIView(_ view: LayerView, coordinator: ()) {
+        view.playerLayer.player = nil
+    }
+}
+
+/// 再生画面以外で下に出す、小さな再生バー(タップで再生画面へ)。動画なら映像も小さく映す。
 struct MiniPlayerBar: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var router: Router
@@ -65,9 +88,16 @@ struct MiniPlayerBar: View {
     var body: some View {
         if let item = player.current {
             HStack(spacing: 12) {
-                Image(systemName: item.mode == .video ? (player.pipActive ? "pip" : "play.rectangle") : "waveform")
-                    .foregroundStyle(.secondary)
-                Text(item.title).font(.subheadline).lineLimit(1)
+                if item.mode == .video, !player.pipActive,
+                   player.phase == .playing || player.phase == .paused {
+                    PlayerLayerView()
+                        .frame(width: 112, height: 63)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                } else {
+                    Image(systemName: item.mode == .video ? (player.pipActive ? "pip" : "play.rectangle") : "waveform")
+                        .foregroundStyle(.secondary)
+                }
+                Text(item.title).font(.subheadline).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button { player.togglePlayPause() } label: {
                     Image(systemName: player.phase == .playing ? "pause.fill" : "play.fill")
