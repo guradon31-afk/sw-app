@@ -305,7 +305,25 @@ final class Player: ObservableObject {
                 }
                 self.phase = .failed(error.localizedDescription)
                 self.updateNowPlaying()
+                self.skipUnplayable(after: error, token: token)
             }
+        }
+    }
+
+    /// 続けて飛ばした数(通信の不調などで全部飛ばしてしまわないよう、上限を設ける)
+    private var consecutiveSkips = 0
+
+    /// プレイリストの中の再生できない動画(非公開・削除済み・メンバー限定など)は、少し待って次へ進む。
+    /// サーバーが「再生できない」と答えた時だけ飛ばす(通信エラーでは飛ばさない)。
+    private func skipUnplayable(after error: Error, token: UUID) {
+        guard case APIClient.APIError.server = error, index + 1 < queue.count, consecutiveSkips < 5 else { return }
+        consecutiveSkips += 1
+        DebugLog.shared.add("skip unplayable: \(error.localizedDescription)")
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, self.loadToken == token, case .failed = self.phase else { return }
+            self.index += 1
+            self.load()
         }
     }
 
@@ -331,6 +349,7 @@ final class Player: ObservableObject {
     }
 
     private func start(_ url: URL) {
+        consecutiveSkips = 0
         let playerItem = AVPlayerItem(url: url)
         avPlayer.removeAllItems()
         avPlayer.insert(playerItem, after: nil)
